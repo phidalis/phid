@@ -1730,6 +1730,12 @@ const SIGNUP_COUNTRIES = [
   { flag:'🇦🇪', name:'UAE',            dial:'+971', code:'AE', fmt:'## ### ####',   digits:9,  local:'0' },
 ];
 
+// Country → account currency. Chosen ONCE at sign-up, then fixed on the account.
+const COUNTRY_CURRENCY = {
+  KE:'KES', UG:'UGX', TZ:'TZS', GH:'GHS', NG:'NGN', ZA:'ZAR', RW:'RWF', ET:'ETB',
+  ZM:'ZMW', MZ:'MZN', ZW:'USD', CI:'XOF', SN:'XOF', CM:'XAF',
+  US:'USD', GB:'GBP', EU:'EUR', CA:'CAD', AU:'AUD', IN:'INR', AE:'AED'
+};
 let selectedCountry = SIGNUP_COUNTRIES[0]; // default Kenya
 
 function openCountryPicker() {
@@ -1754,7 +1760,7 @@ window.selectCountry = function(i) {
   document.getElementById('suPhone').placeholder = selectedCountry.fmt.replace(/#/g,'0');
   document.getElementById('suPhoneHint').textContent =
     selectedCountry.flag + ' ' + selectedCountry.name + ' · ' + selectedCountry.dial + ' · ' +
-    selectedCountry.digits + ' digits after country code';
+    selectedCountry.digits + ' digits after country code · Currency: ' + (COUNTRY_CURRENCY[selectedCountry.code] || 'USD');
   closeCountryPicker();
   document.getElementById('suPhone').focus();
 };
@@ -1936,7 +1942,7 @@ window.doSignup = async function() {
       country: selectedCountry.name,
       countryCode: selectedCountry.code,
       dialCode: selectedCountry.dial,
-      currency: selectedCountry.code === 'US' || selectedCountry.code === 'AU' || selectedCountry.code === 'CA' ? 'USD' : 'KES',
+      currency: COUNTRY_CURRENCY[selectedCountry.code] || 'USD',   // account currency follows the country picked at sign-up
       email,
       balance: startBalance,          // includes referee referral bonus when referred
       referralCode: myRefCode,        // this client's shareable code — saved on their doc
