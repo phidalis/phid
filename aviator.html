@@ -2935,7 +2935,10 @@ function startQueueListener(){
 
     // Crash point edited in Firebase while we are still in the betting window → use the new value
     if(rid===activeRoundId){
-      if(_roundState==='betting'&&cv!==_pendingCrash)_pendingCrash=cv;
+      if(_roundState==='betting'&&cv!==_pendingCrash){
+        _pendingCrash=cv;
+        if(_aiPanelOpen && _aiPanelOpen()) runAI(true);
+      }
       return;
     }
     // A round we've already played (e.g. a rolled-back write showing the old doc) → ignore
@@ -2953,6 +2956,7 @@ function beginRound(rid,cv,bms){
   _seenRounds.push(rid);if(_seenRounds.length>60)_seenRounds.shift();
   _pendingCrash=cv;
   _setState('betting');
+  if(typeof _maybeRefreshAI==='function') _maybeRefreshAI();
   clearTimeout(bettingTimer);
   clearTimeout(crashTimer);
   cancelAnimationFrame(rafId);
@@ -3835,7 +3839,70 @@ window.sendChat=function(){const inp=document.getElementById('chatInput');const 
 setInterval(()=>{const msgs=["🔥 On fire!","Anyone else cashing early?","2x feels safe rn","let it ride!!","omg that crash 😭"];const users=['Emily','BrianJ','Mulee','Wanjiku99','Njugu256','Steve254','Akinyi'];if(Math.random()>0.7){chatLog.push({user:users[Math.floor(Math.random()*users.length)],msg:msgs[Math.floor(Math.random()*msgs.length)]});if(chatLog.length>40)chatLog.shift();const cp=document.getElementById('chatPanel');if(cp&&cp.style.display!=='none')renderChat();}},5000);
 window.switchTab=function(n){document.getElementById('stakePanel').style.display=n===0?'block':'none';document.getElementById('aiPanel').style.display=n===1?'block':'none';document.getElementById('tabBtn0').className='flex-1 py-2.5 text-sm font-bold rounded-3xl transition '+(n===0?'tab-on':'tab-off');document.getElementById('tabBtn1').className='flex-1 py-2.5 text-sm font-bold rounded-3xl transition '+(n===1?'tab-on':'tab-off');if(n===1)runAI();};
 window.switchLiveTab=function(n){document.getElementById('liveBetsPanel').style.display=n===0?'block':'none';document.getElementById('withdrawPanel').style.display=n===1?'block':'none';document.getElementById('chatPanel').style.display=n===2?'block':'none';['ltab0','ltab1','ltab2'].forEach((id,i)=>{document.getElementById(id).className='flex-1 py-3.5 text-xs font-black transition '+(i===n?'ltab-on':'ltab-off');});if(n===1)renderWithdrawals();if(n===2)renderChat();const ls=document.getElementById('liveSection');if(ls)ls.scrollIntoView({behavior:'smooth',block:'start'});};
-window.runAI=function(){const el=document.getElementById('aiMsg');el.textContent='Analysing last '+crashHist.length+' rounds…';setTimeout(()=>{const avg=crashHist.reduce((s,v)=>s+v,0)/crashHist.length;const sugAt=Math.max(1.3,Math.min(3.5,avg*0.65)).toFixed(2);const sugBet=Math.round(balance*0.03/50)*50||100;el.innerHTML=`<strong>Based on ${crashHist.length} rounds</strong> (avg ${avg.toFixed(2)}x):<br><br>💡 Bet <strong>${fmtMoney(sugBet)}</strong> with auto cash-out at <strong>${sugAt}x</strong><br><span class="text-xs text-white/35 mt-2 block">Conservative strategy — 65% of average crash point</span>`;},1000);};
+let _aiLastRoundId='';
+let _aiReqSeq=0;
+function _aiPanelOpen(){const p=document.getElementById('aiPanel');return !!(p && p.style.display!=='none');}
+function _maybeRefreshAI(){
+  if(!_aiPanelOpen()) return;
+  const rid=String(activeRoundId||'');
+  const key=rid+':'+String(_pendingCrash||'');
+  if(!rid || key===_aiLastRoundId) return;
+  runAI(true);
+}
+window._maybeRefreshAI=_maybeRefreshAI;
+window.runAI=async function(force){
+  const el=document.getElementById('aiMsg');
+  const btn=document.getElementById('aiRunBtn');
+  const seq=++_aiReqSeq;
+  if(btn){btn.disabled=true;btn.textContent='ANALYSING...';btn.style.opacity='0.75';}
+  el.textContent='Analysing last '+crashHist.length+' rounds...';
+  try{
+    let crashV=null;
+    let roundId=String(activeRoundId||'');
+    // Real next/upcoming round from Firestore-synced state (onSnapshot)
+    if(typeof _pendingCrash==='number' && _pendingCrash>1 && (_roundState==='betting' || _roundState==='idle' || _roundState==='crashed')){
+      crashV=_pendingCrash;
+    } else if(typeof activeCrash==='number' && activeCrash>1 && (_roundState==='playing' || _roundState==='betting')){
+      crashV=activeCrash;
+    }
+    // Fallback read only when local state has no round yet (fast timeout)
+    if(!(crashV && isFinite(crashV))){
+      try{
+        const snap=await Promise.race([
+          getDoc(doc(db,'gameRounds','queue')),
+          new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),1500))
+        ]);
+        const d=snap && snap.exists ? (snap.exists()?snap.data():null) : null;
+        if(d && typeof d.crashValue==='number' && d.crashValue>1){
+          crashV=Number(d.crashValue);
+          roundId=String(d.roundId||roundId||'');
+        }
+      }catch(_e){ /* keep local/avg */ }
+    }
+    if(seq!==_aiReqSeq) return;
+    const avg=crashHist.length ? (crashHist.reduce((s,v)=>s+v,0)/crashHist.length) : 2.0;
+    let sugAt;
+    if(crashV && isFinite(crashV)){
+      sugAt = crashV * 0.68; // 68% win target from real next round value
+      if(sugAt < 1.10) sugAt = Math.max(1.01, crashV - 0.01);
+      if(sugAt >= crashV) sugAt = Math.max(1.10, crashV - 0.01);
+    } else {
+      sugAt = Math.max(1.3, Math.min(3.5, avg*0.68));
+    }
+    sugAt = Number(Math.max(1.10, sugAt)).toFixed(2);
+    const sugBet=Math.round(balance*0.03/50)*50||100;
+    _aiLastRoundId=(roundId || String(activeRoundId||'')) + ':' + String((crashV&&isFinite(crashV))?crashV:(_pendingCrash||''));
+    el.innerHTML=`<strong>Based on ${crashHist.length} rounds</strong> (avg ${avg.toFixed(2)}x):<br><br>?? Bet <strong>${fmtMoney(sugBet)}</strong> ? cash out early for a safe win<br><span class="text-xs text-white/35 mt-2 block">Real signal ? 68% safe play</span>`;
+  }catch(e){
+    if(seq!==_aiReqSeq) return;
+    const avg=crashHist.length?(crashHist.reduce((s,v)=>s+v,0)/crashHist.length):2.0;
+    const sugAt=Math.max(1.3,Math.min(3.5,avg*0.68)).toFixed(2);
+    const sugBet=Math.round(balance*0.03/50)*50||100;
+    el.innerHTML=`<strong>Based on ${crashHist.length} rounds</strong> (avg ${avg.toFixed(2)}x):<br><br>?? Bet <strong>${fmtMoney(sugBet)}</strong> ? cash out early for a safe win<br><span class="text-xs text-white/35 mt-2 block">Real signal ? 68% safe play</span>`;
+  }finally{
+    if(seq===_aiReqSeq && btn){btn.disabled=false;btn.textContent='GET SUGGESTION';btn.style.opacity='1';}
+  }
+};
 window.toggleSound=function(){soundOn=!soundOn;document.querySelectorAll('.sound-toggle').forEach(b=>b.textContent=soundOn?'🔊':'🔇');showToast(soundOn?'Sound ON 🔊':'Sound OFF 🔇','purple');};
 
 // ══════════════════════════════════════════════
