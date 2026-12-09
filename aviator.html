@@ -2573,22 +2573,29 @@ function generateCrashAt(){
   return parseFloat((20+Math.random()*80).toFixed(2));
 }
 
-let _publishing=false;
+let _publishing=false,_publishStartedAt=0;
 async function publishNextRound(){
   if(!USER||!db)return;
-  if(_publishing)return;
-  _publishing=true;
+  // a previous write that hangs (slow / blocked connection) must never block future rounds
+  if(_publishing&&Date.now()-_publishStartedAt<6000)return;
+  // another device already published a newer round — just follow it, don't overwrite it
+  if(_latestQueueId&&_latestQueueId!==activeRoundId&&!_seenRounds.includes(_latestQueueId))return;
+  _publishing=true;_publishStartedAt=Date.now();
   try{
     const bettingStart=Date.now();
     const roundId='av_'+bettingStart+'_'+Math.floor(Math.random()*99999);
     const crash=generateCrashAt();
-    await setDoc(doc(db,'gameRounds','queue'),{
-      roundId,
-      crashAt:crash,
-      bettingStart,
-      roundStart:0,
-      publishedBy:'aviator',
-    });
+    // the local snapshot fires immediately; the timeout only stops us waiting forever for the server ack
+    await Promise.race([
+      setDoc(doc(db,'gameRounds','queue'),{
+        roundId,
+        crashAt:crash,
+        bettingStart,
+        roundStart:0,
+        publishedBy:'aviator',
+      }),
+      new Promise((_,rej)=>setTimeout(()=>rej(new Error('publish timed out')),6000))
+    ]);
   }catch(e){
     console.warn('[aviator] publish failed:',e.message);
   }finally{
@@ -2900,54 +2907,104 @@ function updateBalDisplay(){
 // _roundState guards against the snapshot firing multiple times for the same
 // round (once when bettingStart is written, once when roundStart is stamped).
 let _roundState='idle'; // 'idle'|'betting'|'playing'|'crashed'
+let _stateSince=Date.now();      // when the current state began (used by the watchdog)
+let _seenRounds=[];              // roundIds already played — stops rolled-back / old documents replaying
+let _latestQueueId='';           // newest roundId seen in Firestore
+let _pendingCrash=2.0;           // crash point of the round that is about to start
+let _wdTimer=null,_wdBound=false;
+function _setState(st){_roundState=st;_stateSince=Date.now();}
 
 function startQueueListener(){
   if(unsubQueue)unsubQueue();
+  _stateSince=Date.now();
+  startRoundWatchdog();
   unsubQueue=onSnapshot(doc(db,'gameRounds','queue'),snap=>{
-    // ── No document at all ────────────────────────────────────
-    if(!snap.exists()) return; // ensureRoundRunning() handles this on login
+    // No document at all: ensureRoundRunning() creates it (watchdog covers failures)
+    if(!snap.exists()) return;
 
     const d=snap.data();
     const rid=d.roundId||'';
-    const cv=d.crashAt||2.0;
-    const bms=d.bettingStart||Date.now();
+    if(!rid) return;
+    const cvRaw=Number(d.crashAt);
+    const cv=(isFinite(cvRaw)&&cvRaw>=1.01)?cvRaw:2.0;
+    _latestQueueId=rid;
 
-    // ── NEW ROUND (different roundId) ─────────────────────────
-    // Guard: only accept a new round when we're idle or in a previous round
-    if(rid===activeRoundId) return; // same round fired again — ignore completely
+    // Crash point edited in Firebase while we are still in the betting window → use the new value
+    if(rid===activeRoundId){
+      if(_roundState==='betting'&&cv!==_pendingCrash)_pendingCrash=cv;
+      return;
+    }
+    // A round we've already played (e.g. a rolled-back write showing the old doc) → ignore
+    if(_seenRounds.includes(rid)) return;
 
-    activeRoundId=rid;
-    _roundState='betting';
-    clearTimeout(bettingTimer);
-    clearTimeout(crashTimer);
-    cancelAnimationFrame(rafId);
-    isPlaying=false;
-    hasCrashed=false;
-
-    // Reset UI
-    const io=document.getElementById('idleOverlay');if(io)io.style.display='flex';
-    const md=document.getElementById('multDisplay');if(md)md.style.display='flex';
-    const cd=document.getElementById('crashDisplay');if(cd)cd.style.display='none';
-    const mv=document.getElementById('multValue');if(mv)mv.textContent='1.00x';
-    roundNum++;
-    const rb=document.getElementById('roundBadge');if(rb)rb.textContent='#'+roundNum;
-
-    // How much of the 7s betting window remains?
-    const _now=Date.now();
-    const elapsed=bms>0&&bms<_now?_now-bms:0;
-    const remaining=Math.min(7000,Math.max(300,7000-elapsed));
-    startCountdown(Math.min(7,Math.max(1,Math.ceil(remaining/1000))),()=>{});
-
-    // Start round after betting window — use closure over cv so crashAt is fixed
-    bettingTimer=setTimeout(()=>{
-      if(_roundState==='betting') startRoundLocally(cv,Date.now());
-    },remaining);
+    beginRound(rid,cv,d.bettingStart||0);
+  },err=>{
+    console.warn('[aviator] round listener error:',err&&err.message);
   });
+}
+
+// Starts the betting window of a round. Used for Firestore rounds AND for the local fallback.
+function beginRound(rid,cv,bms){
+  activeRoundId=rid;
+  _seenRounds.push(rid);if(_seenRounds.length>60)_seenRounds.shift();
+  _pendingCrash=cv;
+  _setState('betting');
+  clearTimeout(bettingTimer);
+  clearTimeout(crashTimer);
+  cancelAnimationFrame(rafId);
+  isPlaying=false;
+  hasCrashed=false;
+
+  // Reset UI
+  const io=document.getElementById('idleOverlay');if(io)io.style.display='flex';
+  const md=document.getElementById('multDisplay');if(md)md.style.display='flex';
+  const cd=document.getElementById('crashDisplay');if(cd)cd.style.display='none';
+  const mv=document.getElementById('multValue');if(mv)mv.textContent='1.00x';
+  roundNum++;
+  const rb=document.getElementById('roundBadge');if(rb)rb.textContent='#'+roundNum;
+
+  // How much of the 7s betting window remains? Device clocks can differ, so only trust
+  // bettingStart when it is plausible — otherwise give the full window (never stall or skip).
+  const age=bms>0?Date.now()-bms:0;
+  const elapsed=(age>0&&age<7000)?age:0;
+  const remaining=Math.min(7000,Math.max(300,7000-elapsed));
+  startCountdown(Math.min(7,Math.max(1,Math.ceil(remaining/1000))),()=>{});
+
+  bettingTimer=setTimeout(()=>{
+    if(_roundState==='betting') startRoundLocally(_pendingCrash,Date.now());
+  },remaining);
+}
+
+// If Firestore gives us nothing (offline, blocked, slow) keep the game going locally.
+function startLocalRound(){
+  console.warn('[aviator] no new round from Firestore — continuing locally');
+  beginRound('local_'+Date.now()+'_'+Math.floor(Math.random()*99999),generateCrashAt(),0);
+}
+
+// Safety net: recovers from lost/throttled timers, hung writes, missing snapshots.
+function startRoundWatchdog(){
+  clearInterval(_wdTimer);
+  _wdTimer=setInterval(roundWatchdog,1500);
+  if(!_wdBound){_wdBound=true;document.addEventListener('visibilitychange',()=>{if(!document.hidden)roundWatchdog();});}
+}
+function roundWatchdog(){
+  if(!USER)return;
+  const now=Date.now(),inState=now-_stateSince;
+  if(_roundState==='playing'){
+    const totalMs=(Math.log(Math.max(1.01,crashAt))/RATE)*1000;
+    if(now-roundStart>totalMs+2500) endRoundLocally(crashAt);          // crash timer was throttled / lost
+  }else if(_roundState==='betting'){
+    if(inState>11000) startRoundLocally(_pendingCrash,Date.now());     // betting timer was lost
+  }else if(_roundState==='idle'){
+    if(inState>9000) startLocalRound();                                // nothing arrived from Firestore
+  }else if(_roundState==='crashed'){
+    if(inState>14000){_setState('idle');startLocalRound();}            // crash hold / publish got stuck
+  }
 }
 
 function startRoundLocally(crash,serverStart){
   if(_roundState!=='betting')return; // already playing or crashed — ignore
-  _roundState='playing';
+  _setState('playing');
   clearTimeout(bettingTimer);
   crashAt=crash;
   isPlaying=true;
@@ -2970,7 +3027,9 @@ function startRoundLocally(crash,serverStart){
 
 async function endRoundLocally(crash){
   if(_roundState!=='playing')return;
-  _roundState='crashed';
+  _setState('crashed');
+  const endedId=activeRoundId;
+  clearTimeout(crashTimer);
   isPlaying=false;hasCrashed=true;curMult=crash;crashAt=crash;
   cancelAnimationFrame(rafId);
 
@@ -2987,11 +3046,15 @@ async function endRoundLocally(crash){
   }}
   refreshBetUI();finalizeLiveBets();renderLiveBets();updateWithdrawals();renderWithdrawals();if(cvs)drawFrame();
 
-  // Hold crash screen for 2.2s, then publish the next round
+  // Hold crash screen for 2.2s, then move on to the next round
   await new Promise(r=>setTimeout(r,2200));
-  _roundState='idle';
+  // If another device already started the next round during the hold, just follow it
+  if(activeRoundId!==endedId||_roundState!=='crashed')return;
+  _setState('idle');
   const io=document.getElementById('idleOverlay');if(io)io.style.display='flex';
   await publishNextRound(); // this write triggers onSnapshot → new round starts
+  // Safety net: if the write never produced a new round, keep playing locally
+  setTimeout(()=>{ if(activeRoundId===endedId&&_roundState==='idle') startLocalRound(); },3000);
 }
 async function addTransaction(tx){
   const now=new Date();tx.time=now.toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'})+' '+now.toLocaleDateString('en-KE',{day:'2-digit',month:'short'});tx.uid=USER.uid;
@@ -3343,10 +3406,10 @@ function renderTxList(txs){
 // ── GAME ENGINE ──
 const RATE=0.085;
 function MIN_BET(){return storeConfig.minBet??50;}
-const BASE_PLAYERS=[{user:'Lucy Kimani',bet:595},{user:'Michael O.',bet:2856},{user:'Emily Wekesa',bet:579},{user:'Mulee',bet:515},{user:'Njugush 256',bet:1302},{user:'Beatrice M.',bet:1074},{user:'Brian J.',bet:2228},{user:'Kevoh707',bet:13236},{user:'Zawadi',bet:800},{user:'Kamau K.',bet:450}];
-const GUEST_NAMES=['Phidalis','JumaK','Wanjiku99','Steve254','Akinyi','Bosco','Njeri','Wafula'];
+const BASE_PLAYERS=[{user:'2***1',bet:1200},{user:'2***0',bet:300},{user:'2***3',bet:2000},{user:'2***1',bet:150},{user:'2***0',bet:200},{user:'2***3',bet:13000},{user:'2***1',bet:250},{user:'2***0',bet:1500},{user:'2***3',bet:150},{user:'2***1',bet:8000},{user:'2***0',bet:500},{user:'2***3',bet:150},{user:'2***1',bet:200},{user:'2***0',bet:2500},{user:'2***3',bet:2500},{user:'2***1',bet:200},{user:'2***0',bet:600},{user:'2***3',bet:200},{user:'2***1',bet:13000},{user:'2***0',bet:2500},{user:'2***3',bet:150},{user:'2***1',bet:250},{user:'2***0',bet:600},{user:'2***3',bet:150},{user:'2***1',bet:2000},{user:'2***0',bet:150},{user:'2***3',bet:600},{user:'2***1',bet:150},{user:'2***0',bet:13000},{user:'2***3',bet:300},{user:'2***1',bet:1000},{user:'2***0',bet:2500},{user:'2***3',bet:300},{user:'2***1',bet:13000},{user:'2***0',bet:250},{user:'2***3',bet:1000},{user:'2***1',bet:13000},{user:'2***0',bet:400},{user:'2***3',bet:250},{user:'2***1',bet:500}];
+const GUEST_NAMES=['2***1','2***0','2***3'];
 const CHAT_SEED=[{user:'Emily',msg:'93x last round!!! 🔥'},{user:'BrianJ',msg:'Cashed at 2.8x, safe play 😎'},{user:'Njugu256',msg:'Anyone going all-in next round?'},{user:'Mulee',msg:'AI bet said 1.8x — hit it 💰'},{user:'Kevoh707',msg:"13k stake let's goooo"}];
-const WITHDRAW_SEED=[{user:'Lucy Kimani',amount:4055},{user:'Michael O.',amount:3319},{user:'Kevoh707',amount:14956},{user:'Emily Wekesa',amount:2188},{user:'Beatrice M.',amount:1943}];
+const WITHDRAW_SEED=[{user:'2***1',amount:4055},{user:'2***0',amount:3319},{user:'2***3',amount:14956},{user:'2***1',amount:2188},{user:'2***0',amount:1943}];
 let roundNum=4821,isPlaying=false,hasCrashed=false,curMult=1.00,crashAt=0,roundStart=0,rafId=null,cdTimer=null,soundOn=true;
 let bets={1:{amount:100,active:false,cashed:false,queued:false,autoOn:false,autoAt:1.20},2:{amount:200,active:false,cashed:false,queued:false,autoOn:false,autoAt:2.00}};
 let liveBetsData=[],withdrawData=[...WITHDRAW_SEED];const chatLog=[...CHAT_SEED];
