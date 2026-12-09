@@ -1013,6 +1013,10 @@
       <label class="text-xs font-bold text-white/40 uppercase tracking-wider block mb-3">Withdrawal Method</label>
       <div class="space-y-3" id="wdMethodList"></div>
     </div>
+    <div class="mb-5 hidden" id="wdBankWrap">
+      <label class="text-xs font-bold text-white/40 uppercase tracking-wider block mb-2">Bank Name</label>
+      <input id="wdBankName" type="text" placeholder="e.g. Equity Bank" autocomplete="off" class="inp">
+    </div>
     <div class="mb-6">
       <label class="text-xs font-bold text-white/40 uppercase tracking-wider block mb-2" id="phoneLabel">M-Pesa Number</label>
       <input id="wdPhone" type="tel" placeholder="07XX XXX XXX" class="inp">
@@ -3328,14 +3332,13 @@ window.retryDeposit=function(){clearTimeout(depPollTimer);if(window._depBarInter
 const WD_METHOD_DEFS={
   mpesa:      {label:'M-Pesa',          sub:'Instant · No fees',          icon:'📱',bg:'bg-green-500/20', works:true,  field:'M-Pesa Number',              ph:'07XX XXX XXX', type:'tel'},
   binance:    {label:'Binance TRC-20',  sub:'Paid in USDT · No fees',     icon:'₿', bg:'bg-yellow-500/20',works:true,  field:'USDT TRC-20 Wallet Address', ph:'T…',           type:'text'},
-  card:       {label:'Card Payment',    sub:'Visa / Mastercard',          icon:'💳',bg:'bg-blue-500/20',  works:false, field:'Card Number',                ph:'',             type:'text'},
   mobilemoney:{label:'Mobile Money',    sub:'MTN · Airtel · Tigo',        icon:'📲',bg:'bg-red-500/20',   works:false, field:'Mobile Money Number',        ph:'',             type:'tel'},
-  bank:       {label:'Bank Transfer',   sub:'Local bank deposit',         icon:'🏦',bg:'bg-blue-500/20',  works:false, field:'Bank Account Number',        ph:'',             type:'text'}
+  bank:       {label:'Bank Transfer',   sub:'Bank account · 1-2 hours',   icon:'🏦',bg:'bg-blue-500/20',  works:true,  field:'Account Number',             ph:'Account number', type:'text'}
 };
 const USDT_PER_KES=0.00775;   // keep in step with the USD rate in CURRENCIES
 let selectedMethod='mpesa';
-function wdMethodIds(){ return ((depCountryForUser()||{}).methods||['binance']).filter(id=>WD_METHOD_DEFS[id]); }
-function wdFeedMethods(){ const l=wdMethodIds().filter(id=>id!=='card').map(id=>WD_METHOD_DEFS[id].label); return l.length?l:['Binance TRC-20']; }
+function wdMethodIds(){ const m=((depCountryForUser()||{}).methods||['binance']).map(id=>id==='card'?'bank':id); return m.filter((id,i)=>WD_METHOD_DEFS[id]&&m.indexOf(id)===i); }
+function wdFeedMethods(){ const l=wdMethodIds().map(id=>WD_METHOD_DEFS[id].label); return l.length?l:['Binance TRC-20']; }
 function _ceilSig(v,sig){ if(!(v>0))return 0; const p=Math.pow(10,Math.floor(Math.log10(v))-(sig-1)); return Number((Math.ceil(v/p-1e-9)*p).toPrecision(12)); }
 function wdMinLocal(){ const r=_curRate(); return r===1?storeConfig.minWithdrawal:Math.ceil(storeConfig.minWithdrawal*r*100)/100; }
 function wdToKes(local){ const r=_curRate(); return r===1?Math.round(local):Math.round(local/r); }
@@ -3373,7 +3376,7 @@ function refreshCountryTexts(){ try{
 }catch(e){} }
 window.openWithdraw=function(){
   document.getElementById('withdrawScreen').classList.add('open');
-  document.getElementById('wdAmount').value='';document.getElementById('wdPhone').value='';
+  document.getElementById('wdAmount').value='';document.getElementById('wdPhone').value='';{const bn=document.getElementById('wdBankName');if(bn)bn.value='';}
   document.getElementById('wdErr').classList.add('hidden');document.getElementById('wdSummary').classList.add('hidden');
   document.getElementById('wdBtnTxt').textContent='CONFIRM WITHDRAWAL';document.getElementById('wdConfirmBtn').disabled=false;
   updateBalDisplay();refreshWithdrawLabels();renderWdMethods();
@@ -3392,6 +3395,7 @@ window.selectMethod=function(m){
   });
   document.getElementById('phoneLabel').textContent=def.field;
   const inp=document.getElementById('wdPhone');inp.placeholder=def.ph;inp.type=def.type;if(changed)inp.value='';
+  const bw=document.getElementById('wdBankWrap');if(bw){bw.classList.toggle('hidden',m!=='bank');if(changed){const bn=document.getElementById('wdBankName');if(bn)bn.value='';}}
   wdAmtChangedInternal();
 };
 window.setWdAmt=function(v){document.getElementById('wdAmount').value=v;wdAmtChanged();};
@@ -3408,7 +3412,8 @@ window.wdAmtChanged=wdAmtChangedInternal;
 window.confirmWithdraw=async function(){
   const def=WD_METHOD_DEFS[selectedMethod];
   const valLocal=parseFloat(document.getElementById('wdAmount').value)||0,val=wdToKes(valLocal);   // val = KES (what is stored)
-  const dest=document.getElementById('wdPhone').value.trim();
+  let dest=document.getElementById('wdPhone').value.trim();
+  const bankName=(document.getElementById('wdBankName')?.value||'').trim();
   const td=(userData?.stats?.deposited)||0,LT=storeConfig.withdrawLockAmount,MIN=storeConfig.minWithdrawal,MAX=storeConfig.maxWithdrawal;
   if(!storeConfig.withdrawalsEnabled){showWdPopup('error','🚫 Unavailable','Withdrawals temporarily disabled.');return;}
   if(!def||!def.works){showWdPopup('error','❌ Method Unavailable','Please choose an available withdrawal method.');return;}
@@ -3418,7 +3423,10 @@ window.confirmWithdraw=async function(){
   if(val<MIN-1){showWdPopup('error','❌ Too Low',`Min withdrawal is ${fmtMoney(MIN)}.`);return;}
   if(MAX>0&&val>MAX){showWdPopup('error','❌ Too High',`Max withdrawal is ${fmtMoney(MAX)}.`);return;}
   if(val>balance){showWdPopup('error','❌ Insufficient',`You only have ${fmtMoney(balance)}.`);return;}
+  if(selectedMethod==='bank'&&bankName.length<2){showWdPopup('error','❌ Bank Name Required','Enter the name of your bank.');return;}
   if(!dest){showWdPopup('error','❌ Details Required',`Enter your ${def.field}.`);return;}
+  if(selectedMethod==='bank'&&dest.replace(/[^A-Za-z0-9]/g,'').length<6){showWdPopup('error','❌ Invalid Account','Enter a valid bank account number.');return;}
+  const acctNumber=dest;if(selectedMethod==='bank')dest=bankName+' · '+acctNumber;
   if(selectedMethod==='binance'&&!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(dest)){showWdPopup('error','❌ Invalid Address','Enter a valid TRC-20 wallet address (starts with T, 34 characters).');return;}
   if(selectedMethod==='mpesa'&&dest.replace(/\D/g,'').length<9){showWdPopup('error','❌ Invalid Number','Enter a valid M-Pesa number.');return;}
   document.getElementById('wdConfirmBtn').disabled=true;document.getElementById('wdConfirmBtn').innerHTML=`<div class="spinner"></div>`;
@@ -3428,6 +3436,7 @@ window.confirmWithdraw=async function(){
     const wid=`${USER.uid}_${Date.now()}`;const now=new Date();const ts=now.toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'})+' '+now.toLocaleDateString('en-KE',{day:'2-digit',month:'short'});
     const c=depCountryForUser();
     const extra={currency:curCode(),localAmount:Number(valLocal.toFixed(2)),country:c.name,countryCode:c.code,destination:dest};
+    if(selectedMethod==='bank'){extra.bankName=bankName;extra.accountNumber=acctNumber;}
     if(selectedMethod==='binance')extra.usdtAmount=Number((val*USDT_PER_KES).toFixed(2));
     await setDoc(doc(db,'pendingWithdrawals',wid),Object.assign({uid:USER.uid,email:USER.email||'',name:(userData&&(userData.name||userData.displayName||userData.username))||'',amount:val,method:def.label,phone:dest,status:'pending',createdAt:serverTimestamp(),time:ts},extra));
     await addTransaction({type:'withdraw',amount:val,method:def.label,status:'pending',note:'To '+dest});
