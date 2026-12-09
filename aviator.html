@@ -916,27 +916,37 @@
       <button onclick="closeDeposit()" style="width:100%;background:transparent;border:1.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.6);font-weight:800;font-size:14px;padding:14px;border-radius:14px;cursor:pointer;">Done — I've sent the payment</button>
     </div>
 
-    <!-- CARD FORM -->
+        <!-- CARD FORM -->
     <div id="formCard" style="display:none;padding:20px 16px 60px;max-width:400px;margin:0 auto;">
       <div style="text-align:center;margin-bottom:20px;">
-        <div style="width:64px;height:64px;background:rgba(37,99,235,0.12);border:2px solid rgba(37,99,235,0.3);border-radius:20px;display:inline-flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:10px;">💳</div>
+        <div style="width:64px;height:64px;background:rgba(37,99,235,0.12);border:2px solid rgba(37,99,235,0.3);border-radius:20px;display:inline-flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:10px;">??</div>
         <div style="font-weight:900;font-size:18px;">Card Payment</div>
-        <div style="font-size:12px;color:rgba(255,255,255,0.4);margin-top:4px;">Visa · Mastercard · All major cards</div>
+        <div style="font-size:12px;color:rgba(255,255,255,0.4);margin-top:4px;">Visa ? Mastercard ? All major cards</div>
       </div>
       <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:20px;">
-        <input type="text" id="cardNumber" placeholder="Card Number" maxlength="19" oninput="fmtCard(this)" style="background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:16px;font-family:monospace;outline:none;box-sizing:border-box;transition:border-color 0.2s;" onfocus="this.style.borderColor='#3b82f6'" onblur="this.style.borderColor='rgba(255,255,255,0.1)'" >
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-          <input type="text" id="cardExpiry" placeholder="MM / YY" maxlength="7" oninput="fmtExpiry(this)" style="background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:16px;outline:none;box-sizing:border-box;transition:border-color 0.2s;" onfocus="this.style.borderColor='#3b82f6'" onblur="this.style.borderColor='rgba(255,255,255,0.1)'">
-          <input type="text" id="cardCvv" placeholder="CVV" maxlength="4" inputmode="numeric" style="background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:16px;outline:none;box-sizing:border-box;transition:border-color 0.2s;" onfocus="this.style.borderColor='#3b82f6'" onblur="this.style.borderColor='rgba(255,255,255,0.1)'">
+        <div style="position:relative;">
+          <input type="text" id="cardNumber" placeholder="Card number" maxlength="19" inputmode="numeric" autocomplete="cc-number" oninput="fmtCard(this)" style="width:100%;background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:15px 16px;color:white;font-size:16px;font-family:monospace;letter-spacing:0.5px;outline:none;box-sizing:border-box;transition:border-color 0.2s,box-shadow 0.2s;" onfocus="this.style.borderColor='#3b82f6';this.style.boxShadow='0 0 0 3px rgba(59,130,246,0.12)'" onblur="this.style.borderColor='rgba(255,255,255,0.1)';this.style.boxShadow='none'">
         </div>
-        <input type="text" id="cardName" placeholder="Name on Card" style="background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:16px;outline:none;box-sizing:border-box;transition:border-color 0.2s;" onfocus="this.style.borderColor='#3b82f6'" onblur="this.style.borderColor='rgba(255,255,255,0.1)'">
-        <input type="number" id="cardAmt" placeholder="Amount (USD)" min="5" style="background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:18px;font-family:monospace;text-align:center;outline:none;box-sizing:border-box;transition:border-color 0.2s;" onfocus="this.style.borderColor='#3b82f6'" onblur="this.style.borderColor='rgba(255,255,255,0.1)'">
+        <div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;">
+          <input type="text" id="cardExpiry" placeholder="MM / YY" maxlength="7" inputmode="numeric" autocomplete="cc-exp" oninput="fmtExpiry(this)" style="width:100%;min-width:0;background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:15px 16px;color:white;font-size:16px;font-family:monospace;outline:none;box-sizing:border-box;transition:border-color 0.2s,box-shadow 0.2s;" onfocus="this.style.borderColor='#3b82f6';this.style.boxShadow='0 0 0 3px rgba(59,130,246,0.12)'" onblur="this.style.borderColor='rgba(255,255,255,0.1)';this.style.boxShadow='none'">
+          <input type="password" id="cardCvv" placeholder="CVV" maxlength="3" inputmode="numeric" autocomplete="cc-csc" oninput="this.value=this.value.replace(/\D/g,'').slice(0,3)" style="width:100%;min-width:0;background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:15px 16px;color:white;font-size:16px;font-family:monospace;letter-spacing:3px;outline:none;box-sizing:border-box;transition:border-color 0.2s,box-shadow 0.2s;text-align:center;" onfocus="this.style.borderColor='#3b82f6';this.style.boxShadow='0 0 0 3px rgba(59,130,246,0.12)'" onblur="this.style.borderColor='rgba(255,255,255,0.1)';this.style.boxShadow='none'">
+        </div>
+        <input type="text" id="cardName" placeholder="Name on card" autocomplete="cc-name" oninput="this.value=this.value.replace(/[^a-zA-Z\s'.-]/g,'')" style="width:100%;background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:15px 16px;color:white;font-size:15px;outline:none;box-sizing:border-box;transition:border-color 0.2s,box-shadow 0.2s;" onfocus="this.style.borderColor='#3b82f6';this.style.boxShadow='0 0 0 3px rgba(59,130,246,0.12)'" onblur="this.style.borderColor='rgba(255,255,255,0.1)';this.style.boxShadow='none'">
+        <div style="position:relative;">
+          <span style="position:absolute;left:16px;top:50%;transform:translateY(-50%);color:rgba(255,255,255,0.35);font-weight:800;font-size:14px;pointer-events:none;">USD</span>
+          <input type="number" id="cardAmt" placeholder="Amount" min="5" step="any" inputmode="decimal" style="width:100%;background:#1a2b3d;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:15px 16px 15px 56px;color:white;font-size:18px;font-family:monospace;outline:none;box-sizing:border-box;transition:border-color 0.2s,box-shadow 0.2s;" onfocus="this.style.borderColor='#3b82f6';this.style.boxShadow='0 0 0 3px rgba(59,130,246,0.12)'" onblur="this.style.borderColor='rgba(255,255,255,0.1)';this.style.boxShadow='none'">
+        </div>
+        <div id="cardFormErr" style="display:none;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.25);color:#fca5a5;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;"></div>
       </div>
-      <button onclick="showToast('Card processing coming soon — use Binance for now','purple')" style="width:100%;background:linear-gradient(135deg,#2563eb,#1d4ed8);border:none;color:white;font-weight:900;font-size:17px;padding:18px;border-radius:16px;cursor:pointer;box-shadow:0 8px 24px rgba(37,99,235,0.35);">💳 PAY SECURELY</button>
-      <div style="text-align:center;color:rgba(255,255,255,0.2);font-size:11px;margin-top:10px;">🔒 256-bit SSL · Min $5</div>
+      <button id="cardPayBtn" onclick="submitCardPayment()" style="width:100%;background:linear-gradient(135deg,#2563eb,#1d4ed8);border:none;color:white;font-weight:900;font-size:17px;padding:18px;border-radius:16px;cursor:pointer;box-shadow:0 8px 24px rgba(37,99,235,0.35);display:flex;align-items:center;justify-content:center;gap:10px;transition:opacity 0.2s,transform 0.1s;">
+        <span id="cardPayBtnTxt">?? Pay securely</span>
+      </button>
+      <div style="display:flex;align-items:center;justify-content:center;gap:14px;color:rgba(255,255,255,0.28);font-size:11px;margin-top:12px;">
+        <span>?? 256-bit SSL</span><span style="width:3px;height:3px;background:rgba(255,255,255,0.2);border-radius:50%;"></span><span>Min $5</span>
+      </div>
     </div>
 
-    <!-- COMING SOON FORM -->
+<!-- COMING SOON FORM -->
     <div id="formComingSoon" style="display:none;padding:40px 24px;text-align:center;max-width:400px;margin:0 auto;">
       <div id="csfEmoji" style="font-size:56px;margin-bottom:16px;">🚀</div>
       <div id="csfTitle" style="font-weight:900;font-size:22px;margin-bottom:8px;">Coming Soon!</div>
@@ -3267,10 +3277,107 @@ window.copyBinanceAddress = function(){
 function _depCopyFallback(addr,done){const t=document.createElement('textarea');t.value=addr;t.style.cssText='position:fixed;opacity:0;';document.body.appendChild(t);t.select();try{document.execCommand('copy');done();}catch(e){showToast('Copy failed','red');}document.body.removeChild(t);}
 
 /* ── CARD HELPERS ─────────────────────────── */
-window.fmtCard   = function(el){let v=el.value.replace(/\D/g,'').substring(0,16);el.value=v.replace(/(.{4})/g,'$1 ').trim();};
-window.fmtExpiry = function(el){let v=el.value.replace(/\D/g,'').substring(0,4);if(v.length>2)v=v.slice(0,2)+' / '+v.slice(2);el.value=v;};
+window.fmtCard   = function(el){
+  let v=el.value.replace(/\D/g,'').slice(0,19);
+  el.value=v.replace(/(.{4})/g,'$1 ').trim();
+  _clearCardErr();
+};
+window.fmtExpiry = function(el){
+  let v=el.value.replace(/\D/g,'').slice(0,4);
+  if(v.length>=3) el.value=v.slice(0,2)+' / '+v.slice(2);
+  else el.value=v;
+  _clearCardErr();
+};
 
-/* ── AMOUNT QUICK-SET ─────────────────────── */
+function _clearCardErr(){
+  const e=document.getElementById('cardFormErr');
+  if(e){e.style.display='none';e.textContent='';}
+}
+function _showCardErr(msg){
+  const e=document.getElementById('cardFormErr');
+  if(e){e.textContent=msg;e.style.display='block';}
+}
+function _cardDigits(){ return (document.getElementById('cardNumber')?.value||'').replace(/\D/g,''); }
+function _cardExpiryParts(){
+  const raw=(document.getElementById('cardExpiry')?.value||'').replace(/\D/g,'').slice(0,4);
+  return {mm:raw.slice(0,2), yy:raw.slice(2,4), raw};
+}
+function _luhnOk(num){
+  if(!/^\d{12,19}$/.test(num)) return false;
+  let sum=0,alt=false;
+  for(let i=num.length-1;i>=0;i--){let n=+num[i]; if(alt){n*=2; if(n>9)n-=9;} sum+=n; alt=!alt;}
+  return sum%10===0;
+}
+function _expiryValid(mm,yy){
+  const m=parseInt(mm,10), y=parseInt(yy,10);
+  if(!(m>=1&&m<=12) || isNaN(y)) return false;
+  const now=new Date();
+  const curYY=now.getFullYear()%100;
+  const curMM=now.getMonth()+1;
+  if(y<curYY) return false;
+  if(y===curYY && m<curMM) return false;
+  return true;
+}
+function _setCardPayLoading(on){
+  const btn=document.getElementById('cardPayBtn');
+  const txt=document.getElementById('cardPayBtnTxt');
+  if(!btn||!txt) return;
+  btn.disabled=!!on;
+  btn.style.opacity=on?'0.85':'1';
+  btn.style.cursor=on?'not-allowed':'pointer';
+  btn.style.transform=on?'scale(0.995)':'scale(1)';
+  if(on){
+    txt.innerHTML='<span style="display:inline-block;width:18px;height:18px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;vertical-align:middle;margin-right:8px;"></span>Processing payment...';
+  } else {
+    txt.textContent='?? Pay securely';
+  }
+}
+function showCardDeclineToast(message){
+  const old=document.getElementById('cardDeclineToast'); if(old) old.remove();
+  const wrap=document.createElement('div');
+  wrap.id='cardDeclineToast';
+  wrap.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%) translateY(-10px);background:#1b1215;color:#fff;padding:14px 16px;border-radius:16px;box-shadow:0 14px 40px rgba(0,0,0,0.45);z-index:10050;max-width:min(420px,calc(100vw - 32px));width:max-content;display:flex;gap:12px;align-items:flex-start;border:1px solid rgba(248,113,113,0.35);opacity:0;transition:opacity .25s,transform .25s;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;';
+  wrap.innerHTML='<div style="width:28px;height:28px;border-radius:50%;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.35);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#f87171;font-weight:900;font-size:14px;">!</div>'
+    +'<div style="min-width:0;"><div style="font-weight:800;font-size:13px;color:#fecaca;margin-bottom:2px;letter-spacing:0.1px;">Payment declined</div>'
+    +'<div style="font-size:12px;color:rgba(255,255,255,0.78);line-height:1.45;">'+message+'</div></div>';
+  document.body.appendChild(wrap);
+  requestAnimationFrame(()=>{wrap.style.opacity='1';wrap.style.transform='translateX(-50%) translateY(0)';});
+  setTimeout(()=>{wrap.style.opacity='0';wrap.style.transform='translateX(-50%) translateY(-10px)';setTimeout(()=>wrap.remove(),260);},3800);
+}
+
+window.submitCardPayment = async function(){
+  _clearCardErr();
+  const num=_cardDigits();
+  const {mm,yy,raw}= _cardExpiryParts();
+  const cvv=(document.getElementById('cardCvv')?.value||'').replace(/\D/g,'');
+  const name=(document.getElementById('cardName')?.value||'').trim();
+  const amtRaw=(document.getElementById('cardAmt')?.value||'').trim();
+  const amt=parseFloat(amtRaw);
+
+  // 1) completeness check first
+  if(num.length < 12){ _showCardErr('Enter a valid card number.'); document.getElementById('cardNumber')?.focus(); return; }
+  if(raw.length < 4){ _showCardErr('Enter the card expiry date (MM / YY).'); document.getElementById('cardExpiry')?.focus(); return; }
+  if(cvv.length < 3){ _showCardErr('Enter the 3-digit CVV.'); document.getElementById('cardCvv')?.focus(); return; }
+  if(name.length < 2){ _showCardErr('Enter the name on the card.'); document.getElementById('cardName')?.focus(); return; }
+  if(!amtRaw || isNaN(amt)){ _showCardErr('Enter an amount to deposit.'); document.getElementById('cardAmt')?.focus(); return; }
+
+  // 2) minimum amount, then card validity
+  if(amt < 5){ _showCardErr('Minimum card deposit is $5.'); document.getElementById('cardAmt')?.focus(); return; }
+  if(!_luhnOk(num)){ _showCardErr('This card number looks invalid. Please check and try again.'); document.getElementById('cardNumber')?.focus(); return; }
+  if(!_expiryValid(mm,yy)){ _showCardErr('This card expiry date is invalid or expired.'); document.getElementById('cardExpiry')?.focus(); return; }
+
+  // 3) process (simulated charge) -> decline
+  _setCardPayLoading(true);
+  await new Promise(r=>setTimeout(r, 2200 + Math.floor(Math.random()*900)));
+  _setCardPayLoading(false);
+  showCardDeclineToast('This card cannot be charged at the moment. Please try a different card or another payment method.');
+};
+
+document.addEventListener('input', function(ev){
+  const id=ev.target&&ev.target.id;
+  if(id==='cardCvv'||id==='cardName'||id==='cardAmt') _clearCardErr();
+});
+
 window.setDepAmt = function(v){ const el=document.getElementById('depInput'); if(el) el.value=v; };
 window.depAmtChanged = function(){};
 
