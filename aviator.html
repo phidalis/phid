@@ -713,7 +713,6 @@
           <div>
             <div class="font-black text-xl" id="profileName">Player</div>
             <div class="text-white/40 text-sm" id="profilePhone">—</div>
-            <div class="text-white/40 text-xs" id="profileEmail">—</div>
           </div>
         </div>
         <div class="flex gap-3">
@@ -2376,7 +2375,6 @@ function renderProfileScreen(){
   const av=document.getElementById('profileAvatar');if(av)av.textContent=name[0].toUpperCase();
   const pn=document.getElementById('profileName');if(pn)pn.textContent=name;
   const pp=document.getElementById('profilePhone');if(pp)pp.textContent=userData?.phone||'—';
-  const pe=document.getElementById('profileEmail');if(pe)pe.textContent=userData?.email||USER?.email||'—';
   const pb=document.getElementById('profileBal');if(pb)pb.textContent=balance.toLocaleString();
   const pd=document.getElementById('profileDeposited');if(pd)pd.textContent=(s.deposited||0).toLocaleString();
   const pw=document.getElementById('profileWon');if(pw)pw.textContent=(s.won||0).toLocaleString();
