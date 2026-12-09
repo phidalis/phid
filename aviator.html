@@ -210,10 +210,11 @@
       --av-chrome:118px;      /* sticky header (55) + bottom nav (60) + breathing room */
       --av-stack:405px;       /* history + gaps + AI tabs + both bet panels */
       --av-min:104px;
-      --av-cv:clamp(var(--av-min), calc(100vh - var(--av-chrome) - var(--av-stack)), 250px);
+      --av-x1:0px;--av-x2:0px;   /* extra height used while an Auto row is open (set below) */
+      --av-cv:clamp(var(--av-min), calc(100vh - var(--av-chrome) - var(--av-stack) - var(--av-x1) - var(--av-x2)), 250px);
     }
     @supports (height:100dvh){
-      #aviatorScreen{--av-cv:clamp(var(--av-min), calc(100dvh - var(--av-chrome) - var(--av-stack)), 250px);}
+      #aviatorScreen{--av-cv:clamp(var(--av-min), calc(100dvh - var(--av-chrome) - var(--av-stack) - var(--av-x1) - var(--av-x2)), 250px);}
     }
     #aviatorScreen .av-history{padding:6px 12px;gap:8px;}
     #aviatorScreen .av-dots{width:30px;height:22px;font-size:11px;}
@@ -231,8 +232,11 @@
     #aviatorScreen .av-panel{border-radius:22px;padding:7px 10px 9px;margin-bottom:6px;}
     #aviatorScreen .av-pilltabs{padding:3px;width:min(240px,72%);margin:0 auto 7px;}
     #aviatorScreen .av-pill{padding:4px 0;font-size:13px;line-height:1.35;}
-    #aviatorScreen .av-autorow{padding:5px 10px;margin-bottom:6px;border-radius:14px;font-size:12px;}
-    #aviatorScreen .av-autoval{padding:2px 8px;}
+    #aviatorScreen .av-autorow{padding:3px 10px;margin-bottom:5px;border-radius:12px;font-size:12px;}
+    #aviatorScreen .av-autorow input[type=checkbox]{width:16px;height:16px;}
+    #aviatorScreen:has(#avAutoRow1[style*="flex"]){--av-x1:37px;}
+    #aviatorScreen:has(#avAutoRow2[style*="flex"]){--av-x2:37px;}
+    #aviatorScreen .av-autoval{padding:1px 8px;}
     #aviatorScreen .av-autoval input{width:48px;font-size:13px;}
     #aviatorScreen .av-grid{gap:6px;}
     #aviatorScreen .av-left{gap:5px;}
@@ -274,6 +278,10 @@
       #aviatorScreen .av-circ{width:24px;height:24px;font-size:17px;}
       #aviatorScreen .chip{padding:3px 0;font-size:11px;}
     }
+    /* typeable bet amount */
+    #aviatorScreen input.av-amt{background:transparent;border:0;outline:0;padding:0;margin:0;width:100%;font-family:inherit;border-radius:10px;cursor:text;-webkit-appearance:none;appearance:none;}
+    #aviatorScreen input.av-amt:focus{background:rgba(255,255,255,0.07);color:#fff;box-shadow:inset 0 0 0 1px var(--av-green);}
+    #aviatorScreen input.av-amt::selection{background:rgba(40,168,9,0.45);}
   </style>
 </head>
 <body>
@@ -500,7 +508,7 @@
             <div class="av-left">
               <div class="av-stepper">
                 <button class="av-circ" onclick="adjBet(1,'minus')">−</button>
-                <div id="betAmt1" class="av-amt">100</div>
+                <input id="betAmt1" class="av-amt" type="text" inputmode="decimal" autocomplete="off" maxlength="12" value="100" aria-label="Bet amount" onfocus="amtFocus(1)" onclick="this.select()" oninput="amtInput(1)" onblur="amtCommit(1)" onkeydown="if(event.key==='Enter')this.blur()">
                 <button class="av-circ" onclick="adjBet(1,'plus')">+</button>
               </div>
               <div class="av-chips"><button onclick="setBet(1,100)" class="chip" id="chip1_100"></button><button onclick="setBet(1,200)" class="chip" id="chip1_200"></button><button onclick="setBet(1,500)" class="chip" id="chip1_500"></button><button onclick="setBet(1,1000)" class="chip" id="chip1_1000"></button></div>
@@ -525,7 +533,7 @@
             <div class="av-left">
               <div class="av-stepper">
                 <button class="av-circ" onclick="adjBet(2,'minus')">−</button>
-                <div id="betAmt2" class="av-amt">200</div>
+                <input id="betAmt2" class="av-amt" type="text" inputmode="decimal" autocomplete="off" maxlength="12" value="200" aria-label="Bet amount" onfocus="amtFocus(2)" onclick="this.select()" oninput="amtInput(2)" onblur="amtCommit(2)" onkeydown="if(event.key==='Enter')this.blur()">
                 <button class="av-circ" onclick="adjBet(2,'plus')">+</button>
               </div>
               <div class="av-chips"><button onclick="setBet(2,100)" class="chip" id="chip2_100"></button><button onclick="setBet(2,200)" class="chip" id="chip2_200"></button><button onclick="setBet(2,500)" class="chip" id="chip2_500"></button><button onclick="setBet(2,1000)" class="chip" id="chip2_1000"></button></div>
@@ -2546,7 +2554,7 @@ function _applyStoreConfigToUI(){
   for(let s=1;s<=2;s++){
     if(bets&&bets[s]&&bets[s].amount<mb){
       bets[s].amount=mb;
-      const al=document.getElementById('betAmt'+s);if(al)al.textContent=fmtCur(mb);
+      const al=document.getElementById('betAmt'+s);if(al)al.value=fmtCur(mb);
       const bl=document.getElementById('betLbl'+s);if(bl)bl.textContent=fmtCur(mb);
     }
   }
@@ -2850,7 +2858,7 @@ window.selectCurrency = function(code) {
     const bl=document.getElementById('betLbl'+s);
     if(bl) bl.textContent = fmtCur(b.amount);
     const ab=document.getElementById('betAmt'+s);
-    if(ab) ab.textContent = fmtCur(b.amount);
+    if(ab) ab.value = fmtCur(b.amount);
     const al=document.getElementById('activeBetAmt'+s);
     if(al) al.textContent = fmtCur(b.amount);
     const cv=document.getElementById('cashVal'+s);
@@ -3406,7 +3414,7 @@ function renderTxList(txs){
 // ── GAME ENGINE ──
 const RATE=0.085;
 function MIN_BET(){return storeConfig.minBet??50;}
-const BASE_PLAYERS=[{user:'2***1',bet:1200},{user:'2***0',bet:300},{user:'2***3',bet:2000},{user:'2***1',bet:150},{user:'2***0',bet:200},{user:'2***3',bet:13000},{user:'2***1',bet:250},{user:'2***0',bet:1500},{user:'2***3',bet:150},{user:'2***1',bet:8000},{user:'2***0',bet:500},{user:'2***3',bet:150},{user:'2***1',bet:200},{user:'2***0',bet:2500},{user:'2***3',bet:2500},{user:'2***1',bet:200},{user:'2***0',bet:600},{user:'2***3',bet:200},{user:'2***1',bet:13000},{user:'2***0',bet:2500},{user:'2***3',bet:150},{user:'2***1',bet:250},{user:'2***0',bet:600},{user:'2***3',bet:150},{user:'2***1',bet:2000},{user:'2***0',bet:150},{user:'2***3',bet:600},{user:'2***1',bet:150},{user:'2***0',bet:13000},{user:'2***3',bet:300},{user:'2***1',bet:1000},{user:'2***0',bet:2500},{user:'2***3',bet:300},{user:'2***1',bet:13000},{user:'2***0',bet:250},{user:'2***3',bet:1000},{user:'2***1',bet:13000},{user:'2***0',bet:400},{user:'2***3',bet:250},{user:'2***1',bet:500}];
+const BASE_PLAYERS=[{user:'2***1',bet:7400},{user:'2***0',bet:1720},{user:'2***3',bet:1550},{user:'2***1',bet:700},{user:'2***0',bet:750},{user:'2***3',bet:6350},{user:'2***1',bet:3000},{user:'2***0',bet:23950},{user:'2***3',bet:1370},{user:'2***1',bet:390},{user:'2***0',bet:980},{user:'2***3',bet:19400},{user:'2***1',bet:140},{user:'2***0',bet:790},{user:'2***3',bet:1290},{user:'2***1',bet:570},{user:'2***0',bet:11250},{user:'2***3',bet:8900},{user:'2***1',bet:13100},{user:'2***0',bet:530},{user:'2***3',bet:1380},{user:'2***1',bet:3200},{user:'2***0',bet:1600},{user:'2***3',bet:14050},{user:'2***1',bet:8100},{user:'2***0',bet:840},{user:'2***3',bet:190},{user:'2***1',bet:6000},{user:'2***0',bet:590},{user:'2***3',bet:6400},{user:'2***1',bet:1930},{user:'2***0',bet:740},{user:'2***3',bet:2240},{user:'2***1',bet:1060},{user:'2***0',bet:300},{user:'2***3',bet:730},{user:'2***1',bet:10750},{user:'2***0',bet:760},{user:'2***3',bet:6850},{user:'2***1',bet:2590}];
 const GUEST_NAMES=['2***1','2***0','2***3'];
 const CHAT_SEED=[{user:'Emily',msg:'93x last round!!! 🔥'},{user:'BrianJ',msg:'Cashed at 2.8x, safe play 😎'},{user:'Njugu256',msg:'Anyone going all-in next round?'},{user:'Mulee',msg:'AI bet said 1.8x — hit it 💰'},{user:'Kevoh707',msg:"13k stake let's goooo"}];
 const WITHDRAW_SEED=[{user:'2***1',amount:4055},{user:'2***0',amount:3319},{user:'2***3',amount:14956},{user:'2***1',amount:2188},{user:'2***0',amount:1943}];
@@ -3601,8 +3609,43 @@ function checkAutosCashout(){for(let s=1;s<=2;s++){const b=bets[s];if(b.active&&
   saveUserField({balance:increment(net),'stats.won':increment(net>0?net:0)});showToast(`AUTO CASH OUT BET ${s} @ ${curMult.toFixed(2)}x — +${fmtCur(win)}`,'emerald');refreshBetUI();}}}
 function refreshCashoutVals(){for(let s=1;s<=2;s++){if(bets[s].active){const el=document.getElementById('cashVal'+s);if(el)el.textContent=fmtCur(Math.floor(bets[s].amount*curMult));}}}
 function refreshBetUI(){updateBalDisplay();for(let s=1;s<=2;s++){const b=bets[s],ab=document.getElementById('activeBet'+s),bb=document.getElementById('betBtn'+s);if(!ab||!bb)continue;bb.classList.toggle('placed',b.active||b.queued);if(b.active){bb.style.display='none';ab.style.display='flex';document.getElementById('activeBetAmt'+s).textContent=fmtCur(b.amount);document.getElementById('cashVal'+s).textContent=fmtCur(Math.floor(b.amount*curMult));}else{ab.style.display='none';bb.style.display='block';if(!b.queued)bb.disabled=false;}}}
-window.adjBet=function(slot,op){let a=bets[slot].amount;const mb=MIN_BET();const step=Math.max(50,Math.round(mb));if(op==='half')a=Math.max(mb,Math.floor(a/2));else if(op==='minus')a=Math.max(mb,a-step);else if(op==='plus')a=a+step;else a=a*2;bets[slot].amount=a;document.getElementById('betAmt'+slot).textContent=fmtCur(a);document.getElementById('betLbl'+slot).textContent=fmtCur(a);};
-window.setBet=function(slot,v){bets[slot].amount=v;document.getElementById('betAmt'+slot).textContent=fmtCur(v);document.getElementById('betLbl'+slot).textContent=fmtCur(v);};
+window.adjBet=function(slot,op){let a=bets[slot].amount;const mb=MIN_BET();const step=Math.max(50,Math.round(mb));if(op==='half')a=Math.max(mb,Math.floor(a/2));else if(op==='minus')a=Math.max(mb,a-step);else if(op==='plus')a=a+step;else a=a*2;bets[slot].amount=a;document.getElementById('betAmt'+slot).value=fmtCur(a);document.getElementById('betLbl'+slot).textContent=fmtCur(a);};
+window.setBet=function(slot,v){bets[slot].amount=v;document.getElementById('betAmt'+slot).value=fmtCur(v);document.getElementById('betLbl'+slot).textContent=fmtCur(v);};
+// ── Typeable bet amount ─────────────────────────────────────────────
+// Tap the amount, type any stake. Amounts are stored in KES; what you type is in the active currency.
+const _amtPrev={1:0,2:0};
+function _avRate(){return(activeCurrency&&activeCurrency.code!=='KES'&&activeCurrency.rate)?activeCurrency.rate:1;}
+window.amtFocus=function(s){
+  const el=document.getElementById('betAmt'+s);if(!el)return;
+  if(bets[s].active||bets[s].queued){el.blur();showToast(`BET ${s} already placed!`,'purple');return;}
+  _amtPrev[s]=bets[s].amount;
+  const r=_avRate(),n=bets[s].amount*r;
+  el.value=String(r===1?Math.round(n):Math.round(n*100)/100);   // plain number so it is easy to edit
+  setTimeout(()=>{try{el.select();}catch(e){}},0);
+};
+window.amtInput=function(s){
+  const el=document.getElementById('betAmt'+s);if(!el)return;
+  let v=el.value.replace(/,/g,'.').replace(/[^0-9.]/g,'');
+  const p=v.split('.');if(p.length>2)v=p[0]+'.'+p.slice(1).join('');
+  if(_avRate()===1)v=v.split('.')[0];                              // whole shillings only in KES
+  el.value=v;
+  const n=parseFloat(v);
+  if(!isNaN(n)&&n>0){                                              // keep the big Bet button label live while typing
+    const kes=Math.max(1,Math.round(n/_avRate()));
+    const bl=document.getElementById('betLbl'+s);if(bl)bl.textContent=fmtCur(kes);
+  }
+};
+window.amtCommit=function(s){
+  const el=document.getElementById('betAmt'+s);if(!el)return;
+  if(bets[s].active||bets[s].queued){el.value=fmtCur(bets[s].amount);return;}
+  const n=parseFloat(el.value.replace(/[^0-9.]/g,''));
+  let kes=(isNaN(n)||n<=0)?(_amtPrev[s]||bets[s].amount):Math.max(1,Math.round(n/_avRate()));
+  const mb=MIN_BET();
+  if(kes<mb){if(!isNaN(n)&&n>0)showToast(`Minimum bet is ${fmtCur(mb)}`,'red');kes=mb;}
+  bets[s].amount=kes;
+  el.value=fmtCur(kes);
+  const bl=document.getElementById('betLbl'+s);if(bl)bl.textContent=fmtCur(kes);
+};
 function refreshChipLabels(){
   const vals=[100,200,500,1000];
   [1,2].forEach(s=>{
@@ -3612,7 +3655,7 @@ function refreshChipLabels(){
     });
     // also refresh betAmt display
     const ba=document.getElementById('betAmt'+s);
-    if(ba) ba.textContent=fmtCur(bets[s].amount);
+    if(ba) ba.value=fmtCur(bets[s].amount);
     const bl=document.getElementById('betLbl'+s);
     if(bl) bl.textContent=fmtCur(bets[s].amount);
     const al=document.getElementById('activeBetAmt'+s);
@@ -3624,9 +3667,9 @@ function refreshChipLabels(){
 window.avSeg=function(s,mode){const a=mode==='auto';const r=document.getElementById('avAutoRow'+s);if(r)r.style.display=a?'flex':'none';document.getElementById('avSegBet'+s).classList.toggle('on',!a);document.getElementById('avSegAuto'+s).classList.toggle('on',a);};
 window.syncAuto=function(slot){bets[slot].autoOn=document.getElementById('auto'+slot).checked;bets[slot].autoAt=parseFloat(document.getElementById('autoVal'+slot).value)||1.5;};
 function renderHistory(){const hb=document.getElementById('historyBar');if(hb)hb.innerHTML=crashHist.slice(0,16).map(m=>{const c=m<2?'low':(m<10?'mid':'hi');return`<div class="mpill ${c}">${m.toFixed(2)}x</div>`;}).join('');}
-function buildLiveBets(){liveBetsData=BASE_PLAYERS.map(p=>({...p,multiplier:null,payout:null}));if(Math.random()>0.4){const n=GUEST_NAMES[Math.floor(Math.random()*GUEST_NAMES.length)];liveBetsData.unshift({user:n,bet:Math.floor(300+Math.random()*1500),multiplier:null,payout:null});}liveBetsData.sort(()=>Math.random()-0.5);}
+function buildLiveBets(){liveBetsData=BASE_PLAYERS.map(p=>({...p,multiplier:null,payout:null}));if(Math.random()>0.4){const n=GUEST_NAMES[Math.floor(Math.random()*GUEST_NAMES.length)];liveBetsData.unshift({user:n,bet:Math.floor(300+Math.random()*1500),multiplier:null,payout:null});}liveBetsData.sort((a,b)=>b.bet-a.bet);}
 function finalizeLiveBets(){liveBetsData.forEach(e=>{if(!e.payout&&crashAt>1.05&&Math.random()>0.3){e.multiplier=parseFloat((1.01+Math.random()*(crashAt-1.01)).toFixed(2));e.payout=Math.floor(e.bet*e.multiplier);}});const total=liveBetsData.reduce((s,e)=>s+e.bet,0),won=liveBetsData.filter(e=>e.payout).reduce((s,e)=>s+e.payout,0);const sb=document.getElementById('statBets');if(sb)sb.textContent=liveBetsData.length;const ss=document.getElementById('statStaked');if(ss)ss.textContent=total.toLocaleString();const sw=document.getElementById('statWon');if(sw)sw.textContent=won.toLocaleString();}
-function renderLiveBets(){const box=document.getElementById('liveBetsTable');if(!box)return;box.innerHTML=`<div class="grid grid-cols-12 text-xs text-white/30 font-bold px-3 py-2 border-b border-white/8"><div class="col-span-5">USER</div><div class="col-span-3 text-right">STAKE</div><div class="col-span-4 text-right">PAYOUT</div></div>`+liveBetsData.map(e=>`<div class="grid grid-cols-12 items-center py-2.5 px-3 border-b border-white/5 last:border-none text-sm"><div class="col-span-5 font-semibold truncate">${e.user}</div><div class="col-span-3 text-right font-mono text-white/55">${e.bet.toLocaleString()}</div>${e.payout?`<div class="col-span-4 text-right font-black text-emerald-400">${e.payout.toLocaleString()}<span class="text-white/30 font-normal text-xs ml-1">${e.multiplier}x</span></div>`:`<div class="col-span-4 text-right text-white/20">—</div>`}</div>`).join('');const op=document.getElementById('onlinePlayers');if(op)op.textContent=Math.floor(55+Math.random()*20);const pp=document.getElementById('playingPlayers');if(pp)pp.textContent=liveBetsData.length;const oc=document.getElementById('onlineCount');if(oc)oc.textContent=Math.floor(72+Math.random()*20);}
+function renderLiveBets(){const box=document.getElementById('liveBetsTable');if(!box)return;box.innerHTML=`<div class="grid grid-cols-12 text-xs text-white/30 font-bold px-3 py-2 border-b border-white/8"><div class="col-span-5">USER</div><div class="col-span-3 text-right">STAKE</div><div class="col-span-4 text-right">PAYOUT</div></div>`+[...liveBetsData].sort((a,b)=>b.bet-a.bet).map(e=>`<div class="grid grid-cols-12 items-center py-2.5 px-3 border-b border-white/5 last:border-none text-sm"><div class="col-span-5 font-semibold truncate">${e.user}</div><div class="col-span-3 text-right font-mono text-white/55">${e.bet.toLocaleString()}</div>${e.payout?`<div class="col-span-4 text-right font-black text-emerald-400">${e.payout.toLocaleString()}<span class="text-white/30 font-normal text-xs ml-1">${e.multiplier}x</span></div>`:`<div class="col-span-4 text-right text-white/20">—</div>`}</div>`).join('');const op=document.getElementById('onlinePlayers');if(op)op.textContent=Math.floor(55+Math.random()*20);const pp=document.getElementById('playingPlayers');if(pp)pp.textContent=liveBetsData.length;const oc=document.getElementById('onlineCount');if(oc)oc.textContent=Math.floor(72+Math.random()*20);}
 setInterval(()=>{if(!isPlaying)return;const p=liveBetsData.filter(e=>!e.payout);if(!p.length)return;if(Math.random()>0.5){const e=p[Math.floor(Math.random()*p.length)];const m=parseFloat((1.01+Math.random()*(curMult-1.01)).toFixed(2));e.multiplier=m;e.payout=Math.floor(e.bet*m);renderLiveBets();}},1900);
 function updateWithdrawals(){const fresh=liveBetsData.filter(e=>e.payout&&e.payout>1000).slice(0,3).map(e=>({user:e.user,amount:e.payout}));withdrawData=[...fresh,...WITHDRAW_SEED].slice(0,8);}
 function renderWithdrawals(){const wb=document.getElementById('wdBalDisplay');if(wb)wb.textContent=balance.toLocaleString();const wl2=document.getElementById('wdCurLabel');if(wl2)wl2.textContent=activeCurrency.code;const wl=document.getElementById('withdrawList');if(!wl)return;const methods=['M-Pesa','M-Pesa','Airtel','M-Pesa','Bank','M-Pesa','Airtel','M-Pesa'];wl.innerHTML=withdrawData.map((w,i)=>`<div class="flex items-center px-4 py-3 gap-3"><div class="w-9 h-9 rounded-2xl bg-emerald-500/15 flex items-center justify-center text-base flex-shrink-0">⬇️</div><div class="flex-1 min-w-0"><div class="font-bold text-sm truncate">${w.user}</div><div class="text-white/35 text-xs">${methods[i%methods.length]} · just now</div></div><div class="text-right flex-shrink-0"><div class="font-black font-mono text-emerald-400 text-sm">${fmtCur(Number(w.amount))}</div><div class="text-xs mt-0.5"><span class="status-success px-2 py-0.5 rounded-full text-xs font-bold">SUCCESS</span></div></div></div>`).join('');}
