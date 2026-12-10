@@ -578,11 +578,21 @@
     <!-- ── Balance Edit (highlight box) ── -->
     <div class="field-wrap" style="background:rgba(160,32,240,0.08);border:1.5px solid rgba(160,32,240,0.35);border-radius:12px;padding:14px 14px 10px;">
       <div class="field-label" style="color:#c084fc;font-size:10px;">⚡ EDIT BALANCE (KES)</div>
-      <input type="number" class="inp" id="editPlayerBalance" placeholder="Enter new balance amount" min="0" style="font-size:18px;font-weight:800;text-align:center;letter-spacing:0.5px;">
-      <div style="font-size:10px;color:rgba(255,255,255,0.3);margin-top:8px;line-height:1.5;">
-        ⚠️ This sets the player's wallet balance directly.<br>
-        <strong style="color:rgba(255,200,80,0.7);">Deposit history (stats.deposited) is NOT changed</strong> — so if they've never made a real deposit, they'll still see the "activate your account" message when withdrawing.
+
+      <!-- Balance vs Deposit mode checkboxes -->
+      <div style="display:flex;gap:10px;margin-bottom:10px;">
+        <label id="editModeBalanceBox" style="flex:1;display:flex;align-items:center;gap:8px;cursor:pointer;background:rgba(160,32,240,0.12);border:1.5px solid rgba(160,32,240,0.55);border-radius:10px;padding:9px 12px;font-size:11px;font-weight:800;transition:all .15s;">
+          <input type="checkbox" id="editModeBalance" checked onchange="setEditBalanceMode('balance')" style="width:16px;height:16px;accent-color:#a020f0;cursor:pointer;">
+          BALANCE
+        </label>
+        <label id="editModeDepositBox" style="flex:1;display:flex;align-items:center;gap:8px;cursor:pointer;background:rgba(255,255,255,0.04);border:1.5px solid rgba(255,255,255,0.12);border-radius:10px;padding:9px 12px;font-size:11px;font-weight:800;transition:all .15s;">
+          <input type="checkbox" id="editModeDeposit" onchange="setEditBalanceMode('deposit')" style="width:16px;height:16px;accent-color:#22c55e;cursor:pointer;">
+          DEPOSIT
+        </label>
       </div>
+
+      <input type="number" class="inp" id="editPlayerBalance" placeholder="Enter amount" min="0" style="font-size:18px;font-weight:800;text-align:center;letter-spacing:0.5px;">
+      <div id="editBalanceHint" style="font-size:10px;color:rgba(255,255,255,0.3);margin-top:8px;line-height:1.5;"></div>
     </div>
 
     <div class="field-wrap" style="margin-top:12px;">
@@ -1159,6 +1169,10 @@
       <div class="nav-item" onclick="switchPage('transactions')">
         <span class="nav-icon">💸</span> Transactions
       </div>
+      <div class="nav-item" onclick="switchPage('crypto')">
+        <span class="nav-icon">🪙</span> Crypto &amp; Payouts
+        <span class="nav-badge" id="sidebarCryptoCount">0</span>
+      </div>
       <div class="nav-section-label">Settings</div>
       <div class="nav-item" onclick="switchPage('store')">
         <span class="nav-icon">⚙️</span> Store Settings
@@ -1368,6 +1382,19 @@
       </div>
       <div id="txList">
         <div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading transactions…</div>
+      </div>
+    </div>
+
+    <!-- ── CRYPTO & PAYOUTS PAGE ── -->
+    <div class="page-content" id="page-crypto">
+      <div class="section-title">Crypto Verification Requests</div>
+      <div id="cryptoReqList">
+        <div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading verification requests…</div>
+      </div>
+
+      <div class="section-title">Pending Withdrawals</div>
+      <div id="pendingWdList">
+        <div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading pending withdrawals…</div>
       </div>
     </div>
 
@@ -1798,7 +1825,8 @@ import { initializeApp }   from 'https://www.gstatic.com/firebasejs/10.12.2/fire
 import { getAuth, signOut, onAuthStateChanged }
   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, updateDoc, onSnapshot,
-         collection, getDocs, addDoc, query, where, orderBy, serverTimestamp, writeBatch }
+         collection, getDocs, addDoc, query, where, orderBy, serverTimestamp, writeBatch,
+         increment, arrayUnion }
   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const fbApp = initializeApp(FIREBASE_CONFIG);
@@ -1838,6 +1866,8 @@ function initDashboard() {
   startGamesListener();
   startBetslipsListener();
   startCategoriesListener();
+  startCryptoListener();
+  startWithdrawalsListener();
 }
 
 // ── Firebase Status ─────────────────────────────────────────
@@ -2139,6 +2169,180 @@ async function loadPlayers() {
   }
 }
 
+// ── Crypto verification & payouts ─────────────────────────
+let cryptoRequests = [];
+let pendingWds = [];
+let unsubCrypto = null, unsubWd = null;
+
+function escHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function startCryptoListener(){
+  if (unsubCrypto) unsubCrypto();
+  try {
+    unsubCrypto = onSnapshot(
+      query(collection(db, 'users'), where('cryptoVerification.status', '==', 'pending')),
+      snap => {
+        cryptoRequests = [];
+        snap.forEach(d => {
+          const x = d.data() || {};
+          const v = x.cryptoVerification || {};
+          cryptoRequests.push({
+            id: d.id,
+            name: x.name || x.displayName || '',
+            email: x.email || '',
+            phone: x.phone || x.phoneNumber || '',
+            address: x.cryptoWithdrawAddress || v.address || '',
+            msg: v.paymentMessage || '',
+            submittedAt: v.submittedAt && v.submittedAt.toMillis ? v.submittedAt.toMillis() : 0,
+          });
+        });
+        renderCryptoRequests();
+        updateCryptoBadge();
+      },
+      err => { console.warn('Crypto listener', err); renderCryptoError(err); }
+    );
+  } catch(e){ console.warn(e); }
+}
+
+function startWithdrawalsListener(){
+  if (unsubWd) unsubWd();
+  try {
+    unsubWd = onSnapshot(
+      query(collection(db, 'pendingWithdrawals'), where('status', '==', 'pending')),
+      snap => {
+        pendingWds = [];
+        snap.forEach(d => {
+          const x = d.data() || {};
+          pendingWds.push({
+            id: d.id, uid: x.uid || '', name: x.name || '', email: x.email || '',
+            amount: Number(x.amount) || 0, method: x.method || '', phone: x.phone || '',
+            currency: x.currency || 'KES', localAmount: x.localAmount || 0,
+            country: x.country || '', countryCode: x.countryCode || '',
+            destination: x.destination || '', usdtAmount: x.usdtAmount || 0,
+            time: x.time || '',
+            createdAt: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0,
+          });
+        });
+        pendingWds.sort((a,b)=> (b.createdAt||0)-(a.createdAt||0));
+        renderPendingWds();
+        updateCryptoBadge();
+      },
+      err => { console.warn('Withdrawals listener', err); }
+    );
+  } catch(e){ console.warn(e); }
+}
+
+function updateCryptoBadge(){
+  const n = cryptoRequests.length + pendingWds.length;
+  const b = document.getElementById('sidebarCryptoCount');
+  if (b) { b.textContent = n; b.style.background = n ? '#f59e0b' : 'rgba(255,255,255,0.12)'; }
+}
+
+function renderCryptoError(err){
+  const el = document.getElementById('cryptoReqList');
+  if (el) el.innerHTML = `<div class="empty-state" style="color:#f87171;">❌ ${escHtml(err.message||'Failed to load')}</div>`;
+}
+
+function renderCryptoRequests(){
+  const el = document.getElementById('cryptoReqList');
+  if (!el) return;
+  if (!cryptoRequests.length) { el.innerHTML = '<div class="empty-state">No crypto verification requests — all clear 🎉</div>'; return; }
+  el.innerHTML = cryptoRequests.map(r => `
+    <div class="card" style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div style="min-width:0;">
+          <div style="font-weight:800;font-size:14px;">${escHtml(r.name || r.email || r.id)}</div>
+          <div style="font-size:11px;color:var(--text-dim);">${escHtml(r.email || '—')}${r.phone ? ' · ' + escHtml(r.phone) : ''}</div>
+        </div>
+        <span style="font-size:10px;font-weight:800;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.3);color:#fbbf24;border-radius:99px;padding:4px 10px;white-space:nowrap;">PENDING</span>
+      </div>
+      <div style="margin-top:12px;font-size:11px;">
+        <div style="color:var(--text-dim);margin-bottom:4px;">Withdrawal address</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;word-break:break-all;background:rgba(0,0,0,0.25);border-radius:8px;padding:8px 10px;">${escHtml(r.address || '—')}</div>
+      </div>
+      <div style="margin-top:10px;font-size:11px;">
+        <div style="color:var(--text-dim);margin-bottom:4px;">Payment message / tx hash</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;word-break:break-all;background:rgba(0,0,0,0.25);border-radius:8px;padding:8px 10px;color:#93c5fd;">${escHtml(r.msg || '—')}</div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <button class="action-btn green" style="flex:1;justify-content:center;" onclick="approveCryptoVerification('${r.id}')">✅ Approve</button>
+        <button class="action-btn red" style="flex:1;justify-content:center;" onclick="rejectCryptoVerification('${r.id}')">✕ Reject</button>
+      </div>
+    </div>`).join('');
+}
+
+window.approveCryptoVerification = async function(id){
+  if (!confirm('Approve this crypto verification? The player will be able to withdraw via crypto.')) return;
+  try {
+    await updateDoc(doc(db, 'users', id), {
+      'cryptoVerification.status': 'verified',
+      'cryptoVerification.verifiedAt': serverTimestamp(),
+      'cryptoVerification.reviewedBy': currentAdminUid || ''
+    });
+    toast('✅ Crypto verification approved');
+  } catch(e){ toast('❌ ' + e.message, 'warn'); }
+};
+
+window.rejectCryptoVerification = async function(id){
+  if (!confirm('Reject this crypto verification? The player can resubmit a new payment message.')) return;
+  try {
+    await updateDoc(doc(db, 'users', id), {
+      'cryptoVerification.status': 'none',
+      'cryptoVerification.paymentMessage': '',
+      'cryptoVerification.reviewedBy': currentAdminUid || ''
+    });
+    toast('Verification rejected — player can resubmit', 'warn');
+  } catch(e){ toast('❌ ' + e.message, 'warn'); }
+};
+
+function renderPendingWds(){
+  const el = document.getElementById('pendingWdList');
+  if (!el) return;
+  if (!pendingWds.length) { el.innerHTML = '<div class="empty-state">No pending withdrawals 🎉</div>'; return; }
+  el.innerHTML = pendingWds.map(w => `
+    <div class="card" style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div style="min-width:0;">
+          <div style="font-weight:800;font-size:14px;">${escHtml(w.name || w.email || w.uid)}</div>
+          <div style="font-size:11px;color:var(--text-dim);">${escHtml(w.method)} · ${escHtml(w.country || w.currency || '')}${w.time ? ' · ' + escHtml(w.time) : ''}</div>
+        </div>
+        <div style="text-align:right;white-space:nowrap;">
+          <div style="font-family:'JetBrains Mono',monospace;font-weight:800;color:#34d399;font-size:15px;">KES ${Number(w.amount||0).toLocaleString()}</div>
+          ${w.usdtAmount ? `<div style="font-size:10px;color:#fbbf24;">≈ ${w.usdtAmount} USDT</div>` : ''}
+        </div>
+      </div>
+      <div style="margin-top:10px;font-size:11px;">
+        <div style="color:var(--text-dim);margin-bottom:4px;">Destination</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;word-break:break-all;background:rgba(0,0,0,0.25);border-radius:8px;padding:8px 10px;">${escHtml(w.destination || w.phone || '—')}</div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <button class="action-btn green" style="flex:1;justify-content:center;" onclick="markWithdrawalPaid('${w.id}')">✅ Mark Paid</button>
+        <button class="action-btn red" style="flex:1;justify-content:center;" onclick="rejectWithdrawal('${w.id}','${w.uid}','${w.amount}')">✕ Reject &amp; Refund</button>
+      </div>
+    </div>`).join('');
+}
+
+window.markWithdrawalPaid = async function(id){
+  if (!confirm('Mark this withdrawal as PAID? Only do this after you have sent the funds.')) return;
+  try {
+    await updateDoc(doc(db, 'pendingWithdrawals', id), { status: 'success', paidAt: serverTimestamp(), reviewedBy: currentAdminUid || '' });
+    toast('✅ Withdrawal marked as paid');
+  } catch(e){ toast('❌ ' + e.message, 'warn'); }
+};
+
+window.rejectWithdrawal = async function(id, uid, amount){
+  const amt = Number(amount) || 0;
+  if (!confirm('Reject this withdrawal and refund KES ' + amt.toLocaleString() + ' to the player?')) return;
+  try {
+    await updateDoc(doc(db, 'pendingWithdrawals', id), { status: 'rejected', reviewedBy: currentAdminUid || '' });
+    if (uid && amt > 0) {
+      await updateDoc(doc(db, 'users', uid), { balance: increment(amt), 'stats.withdrawn': increment(-amt) });
+      loadPlayers();
+    }
+    toast('Withdrawal rejected & refunded', 'warn');
+  } catch(e){ toast('❌ ' + e.message, 'warn'); }
+};
+
 function renderPlayers() {
   const listEl  = document.getElementById('playersList');
   const countEl = document.getElementById('playerCountLabel');
@@ -2394,6 +2598,27 @@ window.filterTx = function() {
 };
 
 // ── Player Actions ─────────────────────────────────────────
+window.setEditBalanceMode = function(mode) {
+  const bal   = document.getElementById('editModeBalance');
+  const dep   = document.getElementById('editModeDeposit');
+  const balBox = document.getElementById('editModeBalanceBox');
+  const depBox = document.getElementById('editModeDepositBox');
+  const hint   = document.getElementById('editBalanceHint');
+  const isDeposit = mode === 'deposit';
+
+  bal.checked = !isDeposit;
+  dep.checked = isDeposit;
+
+  balBox.style.background = isDeposit ? 'rgba(255,255,255,0.04)' : 'rgba(160,32,240,0.12)';
+  balBox.style.borderColor = isDeposit ? 'rgba(255,255,255,0.12)' : 'rgba(160,32,240,0.55)';
+  depBox.style.background = isDeposit ? 'rgba(34,197,94,0.12)' : 'rgba(255,255,255,0.04)';
+  depBox.style.borderColor = isDeposit ? 'rgba(34,197,94,0.55)' : 'rgba(255,255,255,0.12)';
+
+  hint.innerHTML = isDeposit
+    ? '➕ The amount will be <strong style="color:rgba(74,222,128,0.9);">ADDED to the current balance</strong> and counted as a deposit in <strong style="color:rgba(74,222,128,0.9);">stats.deposited</strong> — the player can withdraw normally.'
+    : '⚠️ This <strong style="color:rgba(255,200,80,0.7);">SETS the wallet balance directly</strong> and does NOT change deposit history (stats.deposited).';
+};
+
 window.openEditPlayer = function(id) {
   const p = allPlayers.find(x => x.id === id);
   if (!p) return;
@@ -2402,6 +2627,7 @@ window.openEditPlayer = function(id) {
   document.getElementById('editPlayerPhone').value   = p.phone || '';
   document.getElementById('editPlayerBalance').value = p.balance || 0;
   document.getElementById('editPlayerStatus').value  = p.status || 'active';
+  setEditBalanceMode('balance');
   openModal('editPlayerModal');
 };
 
@@ -2409,10 +2635,15 @@ window.savePlayerEdit = async function() {
   const id      = document.getElementById('editPlayerId').value;
   const name    = document.getElementById('editPlayerName').value.trim();
   const phone   = document.getElementById('editPlayerPhone').value.trim();
-  const balance = parseFloat(document.getElementById('editPlayerBalance').value);
+  const amount  = parseFloat(document.getElementById('editPlayerBalance').value);
   const status  = document.getElementById('editPlayerStatus').value;
+  const isDeposit = document.getElementById('editModeDeposit').checked;
 
-  if (isNaN(balance) || balance < 0) {
+  if (isDeposit) {
+    if (isNaN(amount) || amount <= 0) {
+      toast('❌ Enter a valid deposit amount (greater than 0)', 'warn'); return;
+    }
+  } else if (isNaN(amount) || amount < 0) {
     toast('❌ Enter a valid balance (0 or more)', 'warn'); return;
   }
 
@@ -2420,20 +2651,49 @@ window.savePlayerEdit = async function() {
   btn.disabled = true; btn.textContent = 'Saving…';
 
   try {
-    // Write balance directly. stats.deposited is intentionally NOT touched —
-    // it must only increase via real M-Pesa deposits so the withdrawal lock works.
-    const updateData = { balance, status, updatedAt: serverTimestamp() };
-    if (name)  updateData.name  = name;
-    if (phone) updateData.phone = phone;
+    let updateData;
 
-    await updateDoc(doc(db, 'users', id), updateData);
+    if (isDeposit) {
+      // Deposit mode: ADD amount to balance and to stats.deposited (like a real deposit).
+      const now = new Date();
+      const ts = now.toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'}) + ' ' +
+                 now.toLocaleDateString('en-KE',{day:'2-digit',month:'short'});
+      updateData = {
+        balance: increment(amount),
+        'stats.deposited': increment(amount),
+        transactions: arrayUnion({ type:'deposit', amount, method:'Admin', status:'success',
+                                   note:'Admin deposit', time: ts, uid: id }),
+        status, updatedAt: serverTimestamp()
+      };
+      if (name)  updateData.name  = name;
+      if (phone) updateData.phone = phone;
 
-    // Update local cache
-    const p = allPlayers.find(x => x.id === id);
-    if (p) { p.name = name; p.phone = phone; p.balance = balance; p.status = status; }
-    closeModal('editPlayerModal');
-    renderPlayers(); renderDashboard();
-    toast('✅ Balance set to KES ' + balance.toLocaleString() + ' — deposit history unchanged');
+      await updateDoc(doc(db, 'users', id), updateData);
+
+      // Update local cache
+      const p = allPlayers.find(x => x.id === id);
+      if (p) {
+        p.name = name; p.phone = phone; p.status = status;
+        p.balance = (p.balance || 0) + amount;
+        p.deposited = (p.deposited || 0) + amount;
+      }
+      closeModal('editPlayerModal');
+      renderPlayers(); renderDashboard();
+      toast('✅ KES ' + amount.toLocaleString() + ' deposited — balance & deposit history updated');
+    } else {
+      // Balance mode: SET the wallet balance directly (deposit history untouched).
+      updateData = { balance: amount, status, updatedAt: serverTimestamp() };
+      if (name)  updateData.name  = name;
+      if (phone) updateData.phone = phone;
+
+      await updateDoc(doc(db, 'users', id), updateData);
+
+      const p = allPlayers.find(x => x.id === id);
+      if (p) { p.name = name; p.phone = phone; p.balance = amount; p.status = status; }
+      closeModal('editPlayerModal');
+      renderPlayers(); renderDashboard();
+      toast('✅ Balance set to KES ' + amount.toLocaleString() + ' — deposit history unchanged');
+    }
   } catch(e) {
     toast('❌ ' + e.message, 'warn');
   } finally {
@@ -2670,7 +2930,7 @@ window.switchPage = function(id) {
   document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
   const pg = document.getElementById('page-' + id);
   if (pg) pg.classList.add('active');
-  const titles = { dashboard:'Dashboard', crash:'Crash Points', live:'Live Link', players:'Players', transactions:'Transactions', store:'Store Settings', status:'Connection Status', football:'Football Games', betslips:'Bet Slips', categories:'Game Categories' };
+  const titles = { dashboard:'Dashboard', crash:'Crash Points', live:'Live Link', players:'Players', transactions:'Transactions', crypto:'Crypto & Payouts', store:'Store Settings', status:'Connection Status', football:'Football Games', betslips:'Bet Slips', categories:'Game Categories' };
   document.getElementById('topbarTitle').textContent = titles[id] || id;
   // Find matching nav item
   document.querySelectorAll('.nav-item').forEach(el => {

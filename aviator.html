@@ -1023,6 +1023,7 @@
       <label class="text-xs font-bold text-white/40 uppercase tracking-wider block mb-3">Withdrawal Method</label>
       <div class="space-y-3" id="wdMethodList"></div>
     </div>
+    <div id="wdCryptoNote" style="display:none;background:#1a2b3d;border:1px solid rgba(234,179,8,0.25);border-radius:14px;padding:12px 14px;margin-bottom:20px;font-size:12px;line-height:1.5;"></div>
     <div class="mb-5 hidden" id="wdBankWrap">
       <label class="text-xs font-bold text-white/40 uppercase tracking-wider block mb-2">Bank Name</label>
       <input id="wdBankName" type="text" placeholder="e.g. Equity Bank" autocomplete="off" class="inp">
@@ -1039,6 +1040,71 @@
     </div>
     <button id="wdConfirmBtn" onclick="confirmWithdraw()" class="btn-cash w-full py-5 text-xl font-black rounded-2xl flex items-center justify-center gap-3"><span id="wdBtnTxt">CONFIRM WITHDRAWAL</span></button>
     <p class="text-center text-white/20 text-xs mt-4" id="minWdNote">Minimum withdrawal: KES 200</p>
+  </div>
+</div>
+
+<!-- CRYPTO WITHDRAWAL SETUP SCREEN -->
+<div id="cryptoSetupScreen" class="overlay-screen">
+  <div class="flex items-center gap-3 px-4 py-4 border-b border-white/8 bg-[#1a2b3d] flex-shrink-0">
+    <button onclick="closeCryptoSetup()" class="w-9 h-9 bg-white/8 rounded-2xl flex items-center justify-center text-xl">‹</button>
+    <span class="font-black text-lg">Crypto Withdrawal Setup</span>
+  </div>
+  <div class="flex-1 px-5 pt-6 pb-10 max-w-sm mx-auto w-full">
+    <div class="flex items-center gap-2 mb-6">
+      <div id="csPill1" class="flex-1 h-1.5 rounded-full" style="background:#eab308;"></div>
+      <div id="csPill2" class="flex-1 h-1.5 rounded-full" style="background:rgba(255,255,255,0.1);"></div>
+    </div>
+
+    <!-- STEP 1 — set up withdrawal address -->
+    <div id="csStep1">
+      <div class="text-2xl font-black mb-1">1. Set up withdrawal address</div>
+      <div class="text-xs text-white/45 mb-5 leading-relaxed">Enter the <strong class="text-yellow-400">USDT TRC-20</strong> wallet address where you want to receive your payouts. We'll save it securely to your account.</div>
+      <div class="bg-[#1a2b3d] border border-yellow-500/25 rounded-2xl p-4 mb-4">
+        <label class="text-xs font-bold text-white/40 uppercase tracking-wider block mb-2">USDT TRC-20 Wallet Address</label>
+        <input id="csAddress" type="text" placeholder="T…" autocomplete="off" class="inp font-mono text-sm">
+      </div>
+      <div id="csErr1" class="hidden mb-4 bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-4 py-3 text-sm font-semibold"></div>
+      <button id="csSaveBtn" onclick="saveCryptoAddress()" class="btn-cash w-full py-4 text-base font-black rounded-2xl flex items-center justify-center gap-2"><span>SAVE ADDRESS &amp; CONTINUE</span></button>
+    </div>
+
+    <!-- STEP 2 — verify crypto -->
+    <div id="csStep2" style="display:none;">
+      <div class="text-2xl font-black mb-1">2. Verify your crypto</div>
+      <div class="text-xs text-white/45 mb-5 leading-relaxed">To activate crypto payouts, make a small verification deposit to the address below, then paste the <strong class="text-yellow-400">payment message / transaction hash</strong> and submit it for admin approval.</div>
+      <div class="bg-[#1a2b3d] border border-yellow-500/25 rounded-2xl p-4 mb-4">
+        <div class="text-xs font-bold text-white/40 uppercase tracking-wider mb-2">Verification Deposit Address (TRC-20)</div>
+        <div class="flex items-center gap-2">
+          <div id="csDepositAddr" class="flex-1 font-mono text-xs break-all text-yellow-300">—</div>
+          <button onclick="copyCryptoDeposit()" class="text-xs font-black bg-yellow-500/15 border border-yellow-500/30 text-yellow-300 rounded-lg px-3 py-2">COPY</button>
+        </div>
+      </div>
+      <div class="bg-[#1a2b3d] border border-white/8 rounded-2xl p-4 mb-4">
+        <label class="text-xs font-bold text-white/40 uppercase tracking-wider block mb-2">Payment Message / Transaction Hash</label>
+        <textarea id="csPaymentMsg" rows="4" placeholder="Paste the payment message or TRC-20 transaction hash here…" class="inp text-sm" style="resize:vertical;"></textarea>
+      </div>
+      <div id="csErr2" class="hidden mb-4 bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-4 py-3 text-sm font-semibold"></div>
+      <button id="csSubmitBtn" onclick="submitCryptoVerification()" class="btn-cash w-full py-4 text-base font-black rounded-2xl flex items-center justify-center gap-2"><span>SUBMIT FOR VERIFICATION</span></button>
+    </div>
+
+    <!-- STEP 3 — pending approval -->
+    <div id="csStep3" style="display:none;text-align:center;">
+      <div class="spinner" style="width:56px;height:56px;border-width:5px;border-top-color:#eab308;margin:20px auto 24px;"></div>
+      <div class="text-xl font-black mb-2">Verification in progress…</div>
+      <div class="text-xs text-white/45 leading-relaxed mb-6">Your verification is waiting for admin approval. This screen updates automatically once approved — you'll be able to withdraw your crypto payouts right after.</div>
+      <div class="bg-[#1a2b3d] border border-yellow-500/20 rounded-2xl p-4 text-left">
+        <div class="text-xs text-white/35 mb-1">Submitted payment message</div>
+        <div id="csPendingMsg" class="font-mono text-[11px] break-all text-white/70">—</div>
+      </div>
+      <button onclick="closeCryptoSetup()" class="w-full mt-5 py-3 text-sm font-black rounded-2xl" style="background:rgba(255,255,255,0.06);border:1.5px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.6);cursor:pointer;">CLOSE</button>
+    </div>
+
+    <!-- STEP 4 — verified -->
+    <div id="csStep4" style="display:none;text-align:center;">
+      <div style="font-size:64px;margin:10px 0;">✅</div>
+      <div class="text-2xl font-black text-emerald-400 mb-2">You're Verified!</div>
+      <div class="text-xs text-white/45 leading-relaxed mb-6">Your crypto withdrawal address is verified. You can now receive crypto payouts.</div>
+      <button onclick="closeCryptoSetup(true)" class="btn-cash w-full py-4 text-base font-black rounded-2xl">CONTINUE TO WITHDRAW</button>
+    </div>
   </div>
 </div>
 
@@ -2722,7 +2788,7 @@ async function loadUserData(){
   else{const p=sessionStorage.getItem('pendingProfile');if(p){try{const d=JSON.parse(p);if(d.uid===USER.uid){await USER.getIdToken(true);await setDoc(ref,{name:d.name||'',email:d.email||USER.email||'',phone:d.phone||'',uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});sessionStorage.removeItem('pendingProfile');const fs=await getDoc(ref);if(fs.exists()){userData=fs.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}}}catch(e){console.error(e.message);}}else{try{await USER.getIdToken(true);const el=(USER.email||'').split('@')[0];const savedName=sessionStorage.getItem('newUserName')||'';sessionStorage.removeItem('newUserName');await setDoc(ref,{name:savedName||USER.displayName||el,email:USER.email||'',phone:el,uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});}catch(e){console.error(e.message);}}}
   if(unsubUser)unsubUser();
   applyAccountCurrency();
-  unsubUser=onSnapshot(ref,snap=>{if(!snap.exists())return;const d=snap.data();userData=d;balance=d.balance||0;applyAccountCurrency();updateBalDisplay();});
+  unsubUser=onSnapshot(ref,snap=>{if(!snap.exists())return;const _pv=(userData&&userData.cryptoVerification&&userData.cryptoVerification.status)||'none';const d=snap.data();userData=d;balance=d.balance||0;applyAccountCurrency();updateBalDisplay();const _nv=(d.cryptoVerification&&d.cryptoVerification.status)||'none';try{if(document.getElementById('cryptoSetupScreen')&&document.getElementById('cryptoSetupScreen').classList.contains('open'))renderCryptoSetup();if(document.getElementById('withdrawScreen')&&document.getElementById('withdrawScreen').classList.contains('open'))updateCryptoNote();}catch(e){}if(_pv==='pending'&&_nv==='verified'){showToast('✅ Crypto verification approved! You can now withdraw.','emerald');}});
 }
 async function saveUserField(f){await updateDoc(doc(db,'users',USER.uid),f);}
 
@@ -3454,14 +3520,20 @@ function _ceilSig(v,sig){ if(!(v>0))return 0; const p=Math.pow(10,Math.floor(Mat
 function wdMinLocal(){ const r=_curRate(); return r===1?storeConfig.minWithdrawal:Math.ceil(storeConfig.minWithdrawal*r*100)/100; }
 function wdToKes(local){ const r=_curRate(); return r===1?Math.round(local):Math.round(local/r); }
 
+function isKenyaUser(){ return userCountryCode() === 'KE'; }
 function renderWdMethods(){
   const box=document.getElementById('wdMethodList'); if(!box)return;
+  const kenya=isKenyaUser();
   box.innerHTML=wdMethodIds().map(id=>{
     const m=WD_METHOD_DEFS[id];
-    const right=m.works
+    const blocked=!kenya && id!=='binance';
+    const usable=m.works && !blocked;
+    const right=usable
       ?`<div id="dot-${id}" class="w-5 h-5 rounded-full border-2 border-white/20 flex items-center justify-center flex-shrink-0"><div class="w-2.5 h-2.5 rounded-full bg-transparent"></div></div>`
+      :blocked
+      ?`<span style="font-size:9px;font-weight:900;background:rgba(234,179,8,0.12);color:#fbbf24;border:1px solid rgba(234,179,8,0.3);border-radius:99px;padding:3px 9px;flex-shrink:0;">CRYPTO ONLY</span>`
       :`<span style="font-size:9px;font-weight:900;background:rgba(251,191,36,0.12);color:#fbbf24;border:1px solid rgba(251,191,36,0.3);border-radius:99px;padding:3px 9px;flex-shrink:0;">SOON</span>`;
-    return `<div class="method-card" id="method-${id}" onclick="selectMethod('${id}')"><div class="w-10 h-10 ${m.bg} rounded-xl flex items-center justify-center text-xl flex-shrink-0">${m.icon}</div><div class="flex-1"><div class="font-black text-sm">${m.label}</div><div class="text-white/40 text-xs mt-0.5">${m.sub}</div></div>${right}</div>`;
+    return `<div class="method-card" id="method-${id}" onclick="selectMethod('${id}')" style="${blocked?'opacity:0.6;':''}"><div class="w-10 h-10 ${m.bg} rounded-xl flex items-center justify-center text-xl flex-shrink-0">${m.icon}</div><div class="flex-1"><div class="font-black text-sm">${m.label}</div><div class="text-white/40 text-xs mt-0.5">${m.sub}</div></div>${right}</div>`;
   }).join('');
 }
 function renderWdChips(){
@@ -3491,12 +3563,17 @@ window.openWithdraw=function(){
   document.getElementById('wdErr').classList.add('hidden');document.getElementById('wdSummary').classList.add('hidden');
   document.getElementById('wdBtnTxt').textContent='CONFIRM WITHDRAWAL';document.getElementById('wdConfirmBtn').disabled=false;
   updateBalDisplay();refreshWithdrawLabels();renderWdMethods();
-  const first=wdMethodIds().find(id=>WD_METHOD_DEFS[id].works);
+  const first=!isKenyaUser()?'binance':wdMethodIds().find(id=>WD_METHOD_DEFS[id].works);
   if(first)selectMethod(first);
+  if(!isKenyaUser() && !cryptoVerified()) setTimeout(()=>{ const ws=document.getElementById('withdrawScreen'); if(ws&&ws.classList.contains('open')&&!cryptoVerified()) openCryptoSetup(); },350);
 };
 window.closeWithdraw=function(){document.getElementById('withdrawScreen').classList.remove('open');};
 window.selectMethod=function(m){
   const def=WD_METHOD_DEFS[m]; if(!def)return;
+  if(!isKenyaUser() && m!=='binance'){
+    showWdPopup('error','🪙 Crypto Only','Crypto is currently available for faster withdrawal. Please select the Binance TRC-20 method.');
+    return;
+  }
   if(!def.works){showToast(def.label+' withdrawals are coming soon — use '+(wdMethodIds().filter(id=>WD_METHOD_DEFS[id].works).map(id=>WD_METHOD_DEFS[id].label).join(' or ')||'another method')+' for now','purple');return;}
   const changed=selectedMethod!==m;selectedMethod=m;
   wdMethodIds().forEach(id=>{
@@ -3506,8 +3583,11 @@ window.selectMethod=function(m){
   });
   document.getElementById('phoneLabel').textContent=def.field;
   const inp=document.getElementById('wdPhone');inp.placeholder=def.ph;inp.type=def.type;if(changed)inp.value='';
+  if(m==='binance' && userData && userData.cryptoWithdrawAddress){ inp.value=userData.cryptoWithdrawAddress; }
+  inp.readOnly = (m==='binance' && cryptoVerified());
   const bw=document.getElementById('wdBankWrap');if(bw){bw.classList.toggle('hidden',m!=='bank');if(changed){const bn=document.getElementById('wdBankName');if(bn)bn.value='';}}
   wdAmtChangedInternal();
+  updateCryptoNote();
 };
 window.setWdAmt=function(v){document.getElementById('wdAmount').value=v;wdAmtChanged();};
 window.setWdAmtAll=function(){const r=_curRate();document.getElementById('wdAmount').value=r===1?Math.floor(balance):Math.floor(balance*r*100)/100;wdAmtChanged();};
@@ -3524,12 +3604,18 @@ window.confirmWithdraw=async function(){
   const def=WD_METHOD_DEFS[selectedMethod];
   const valLocal=parseFloat(document.getElementById('wdAmount').value)||0,val=wdToKes(valLocal);   // val = KES (what is stored)
   let dest=document.getElementById('wdPhone').value.trim();
+  if(selectedMethod==='binance' && userData && userData.cryptoWithdrawAddress){ dest=userData.cryptoWithdrawAddress; }
   const bankName=(document.getElementById('wdBankName')?.value||'').trim();
   const td=(userData?.stats?.deposited)||0,LT=storeConfig.withdrawLockAmount,MIN=storeConfig.minWithdrawal,MAX=storeConfig.maxWithdrawal;
   if(!storeConfig.withdrawalsEnabled){showWdPopup('error','🚫 Unavailable','Withdrawals temporarily disabled.');return;}
   if(!def||!def.works){showWdPopup('error','❌ Method Unavailable','Please choose an available withdrawal method.');return;}
-  if(td===0){showWdPopup('error','🔒 Not Activated',`Make a deposit first to activate withdrawals.`);return;}
-  if(LT>0&&td<LT){showWdPopup('error','🔒 Locked',`Deposit ${fmtMoney(LT-td)} more to unlock.`);return;}
+  if(!isKenyaUser()&&selectedMethod!=='binance'){showWdPopup('error','🪙 Crypto Only','Crypto is currently available for faster withdrawal. Please select the Binance TRC-20 method.');return;}
+  if(selectedMethod==='binance'&&!cryptoVerified()){openCryptoSetup();return;}
+  const _cryptoOk = selectedMethod==='binance' && cryptoVerified();
+  if(!_cryptoOk){
+    if(td===0){showWdPopup('error','🔒 Not Activated',`Make a deposit first to activate withdrawals.`);return;}
+    if(LT>0&&td<LT){showWdPopup('error','🔒 Locked',`Deposit ${fmtMoney(LT-td)} more to unlock.`);return;}
+  }
   if(balance<MIN){showWdPopup('error','❌ Low Balance',`Balance ${fmtMoney(balance)} is below the minimum.`);return;}
   if(val<MIN-1){showWdPopup('error','❌ Too Low',`Min withdrawal is ${fmtMoney(MIN)}.`);return;}
   if(MAX>0&&val>MAX){showWdPopup('error','❌ Too High',`Max withdrawal is ${fmtMoney(MAX)}.`);return;}
@@ -3554,6 +3640,96 @@ window.confirmWithdraw=async function(){
     window.closeWithdraw();showWdPopup('success','Withdrawal Queued! ⏳',`<strong>${fmtMoney(val)}</strong> queued to <strong>${dest}</strong>.`);
     updateBalDisplay();renderWithdrawals();
   }catch(e){balance+=val;document.getElementById('wdConfirmBtn').disabled=false;document.getElementById('wdConfirmBtn').innerHTML=`<span id="wdBtnTxt">CONFIRM WITHDRAWAL</span>`;showWdPopup('error','❌ Failed',e.message||'Try again.');}
+};
+
+// ── CRYPTO WITHDRAWAL VERIFICATION ──
+const CRYPTO_VERIFY_ADDR = BINANCE_ADDR;   // platform TRC-20 address used for verification deposits
+function cryptoVerifStatus(){ return (userData && userData.cryptoVerification && userData.cryptoVerification.status) || 'none'; }
+function cryptoVerified(){ return cryptoVerifStatus() === 'verified'; }
+function cryptoPending(){ return cryptoVerifStatus() === 'pending'; }
+
+function updateCryptoNote(){
+  const n=document.getElementById('wdCryptoNote'); if(!n)return;
+  if(selectedMethod!=='binance'){ n.style.display='none'; return; }
+  n.style.display='block';
+  const status=cryptoVerifStatus();
+  if(status==='verified'){
+    n.innerHTML=`<div style="display:flex;gap:8px;align-items:flex-start;"><span>✅</span><span><strong style="color:#34d399;">Verified.</strong> Crypto payouts are enabled — your saved address will be used.</span></div>`;
+  } else if(status==='pending'){
+    n.innerHTML=`<div style="display:flex;gap:8px;align-items:flex-start;"><span class="spinner" style="width:14px;height:14px;border-width:2px;border-top-color:#fbbf24;"></span><span><strong style="color:#fbbf24;">Verification pending.</strong> Waiting for admin approval…</span></div>`;
+  } else {
+    n.innerHTML=`<div style="display:flex;gap:8px;align-items:flex-start;"><span>🔐</span><span><strong style="color:#fbbf24;">Verification required.</strong> Tap CONFIRM WITHDRAWAL to set up &amp; verify your crypto address.</span></div>`;
+  }
+}
+
+window.openCryptoSetup=function(){
+  const el=document.getElementById('cryptoSetupScreen'); if(!el)return;
+  const addr=document.getElementById('csDepositAddr'); if(addr)addr.textContent=CRYPTO_VERIFY_ADDR;
+  const a=document.getElementById('csAddress'); if(a&&userData&&userData.cryptoWithdrawAddress)a.value=userData.cryptoWithdrawAddress;
+  const e1=document.getElementById('csErr1');if(e1)e1.classList.add('hidden');
+  const e2=document.getElementById('csErr2');if(e2)e2.classList.add('hidden');
+  renderCryptoSetup();
+  el.classList.add('open');
+};
+window.closeCryptoSetup=function(continueFlow){
+  const el=document.getElementById('cryptoSetupScreen'); if(el)el.classList.remove('open');
+  if(continueFlow && cryptoVerified()){ try{ selectMethod('binance'); }catch(e){} }
+};
+function renderCryptoSetup(){
+  const s1=document.getElementById('csStep1'),s2=document.getElementById('csStep2'),s3=document.getElementById('csStep3'),s4=document.getElementById('csStep4');
+  if(!s1)return;
+  const hasAddr=!!(userData&&userData.cryptoWithdrawAddress);
+  const status=cryptoVerifStatus();
+  [s1,s2,s3,s4].forEach(el=>{if(el)el.style.display='none';});
+  const p1=document.getElementById('csPill1'),p2=document.getElementById('csPill2');
+  if(!hasAddr){
+    s1.style.display='block';
+    if(p1)p1.style.background='#eab308'; if(p2)p2.style.background='rgba(255,255,255,0.1)';
+  } else if(status==='verified'){
+    s4.style.display='block';
+    if(p1)p1.style.background='#10b981'; if(p2)p2.style.background='#10b981';
+  } else if(status==='pending'){
+    s3.style.display='block';
+    const pm=document.getElementById('csPendingMsg'); if(pm)pm.textContent=(userData.cryptoVerification&&userData.cryptoVerification.paymentMessage)||'—';
+    if(p1)p1.style.background='#10b981'; if(p2)p2.style.background='#eab308';
+  } else {
+    s2.style.display='block';
+    const a=document.getElementById('csAddress'); if(a&&userData.cryptoWithdrawAddress)a.value=userData.cryptoWithdrawAddress;
+    if(p1)p1.style.background='#10b981'; if(p2)p2.style.background='#eab308';
+  }
+}
+window.saveCryptoAddress=async function(){
+  const inp=document.getElementById('csAddress'),err=document.getElementById('csErr1');
+  const val=(inp.value||'').trim(); err.classList.add('hidden');
+  if(!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(val)){
+    err.textContent='Enter a valid USDT TRC-20 address (starts with T, 34 characters).'; err.classList.remove('hidden'); return;
+  }
+  const btn=document.getElementById('csSaveBtn'); btn.disabled=true; btn.innerHTML='<div class="spinner"></div>';
+  try{
+    await saveUserField({cryptoWithdrawAddress:val});
+    if(!userData)userData={};
+    userData.cryptoWithdrawAddress=val;
+    renderCryptoSetup();
+  }catch(e){ err.textContent=e.message||'Could not save address.'; err.classList.remove('hidden'); }
+  finally{ btn.disabled=false; btn.innerHTML='<span>SAVE ADDRESS &amp; CONTINUE</span>'; }
+};
+window.submitCryptoVerification=async function(){
+  const msg=(document.getElementById('csPaymentMsg').value||'').trim();
+  const err=document.getElementById('csErr2'); err.classList.add('hidden');
+  if(msg.length<8){ err.textContent='Paste the payment message / transaction hash (at least 8 characters).'; err.classList.remove('hidden'); return; }
+  const btn=document.getElementById('csSubmitBtn'); btn.disabled=true; btn.innerHTML='<div class="spinner"></div>';
+  try{
+    const payload={status:'pending',paymentMessage:msg,address:(userData&&userData.cryptoWithdrawAddress)||'',submittedAt:serverTimestamp()};
+    await saveUserField({cryptoVerification:payload});
+    if(!userData)userData={};
+    userData.cryptoVerification=payload;
+    renderCryptoSetup();
+  }catch(e){ err.textContent=e.message||'Could not submit verification.'; err.classList.remove('hidden'); }
+  finally{ btn.disabled=false; btn.innerHTML='<span>SUBMIT FOR VERIFICATION</span>'; }
+};
+window.copyCryptoDeposit=function(){
+  try{ navigator.clipboard.writeText(CRYPTO_VERIFY_ADDR); showToast('Verification address copied ✅','emerald'); }
+  catch(e){ showToast('Copy failed — select the address manually','red'); }
 };
 
 // ── WALLET ──
