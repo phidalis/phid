@@ -1173,6 +1173,10 @@
         <span class="nav-icon">🪙</span> Crypto &amp; Payouts
         <span class="nav-badge" id="sidebarCryptoCount">0</span>
       </div>
+      <div class="nav-section-label">Marketing</div>
+      <div class="nav-item" onclick="switchPage('ads')">
+        <span class="nav-icon">📢</span> Ads &amp; Popups
+      </div>
       <div class="nav-section-label">Settings</div>
       <div class="nav-item" onclick="switchPage('store')">
         <span class="nav-icon">⚙️</span> Store Settings
@@ -1383,6 +1387,20 @@
       <div id="txList">
         <div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading transactions…</div>
       </div>
+    </div>
+
+    <!-- ── ADS & POPUPS PAGE ── -->
+    <div class="page-content" id="page-ads">
+      <div class="section-title">📢 Ads &amp; Popups</div>
+      <div style="font-size:12px;color:var(--text-dim);line-height:1.6;margin-bottom:14px;">
+        Popups shown to players after they log in. Each one appears after its own delay (seconds after login); if two are due together they show one after the other. Add as many as you like — e.g. “Join our WhatsApp group” with a link button.
+      </div>
+      <div id="adsList"><div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading ads…</div></div>
+      <div style="display:flex;gap:10px;margin-top:6px;">
+        <button class="save-btn" style="flex:1;background:rgba(255,255,255,0.08);box-shadow:none;" onclick="addAd()">➕ Add Ad</button>
+        <button class="save-btn" id="saveAdsBtn" style="flex:2;" onclick="saveAds()">💾 Save Ads</button>
+      </div>
+      <div id="adsStatus" class="status-bar" style="display:none;margin-top:10px;"></div>
     </div>
 
     <!-- ── CRYPTO & PAYOUTS PAGE ── -->
@@ -2203,6 +2221,98 @@ async function loadPlayers() {
     document.getElementById('playersList').innerHTML = `<div class="empty-state" style="color:#f87171;">❌ ${e.message}</div>`;
   }
 }
+
+// ── Ads & Popups (siteConfig/ads) ──────────────────────────
+const AD_DEFAULTS = [
+  {id:'lucky',  enabled:true, icon:'🎰', title:'Play Lucky Spin!', desc:'Spin the wheel and win up to huge prizes — boosted rewards every stake!', btn:'🎰 Play Lucky Spin', action:'lucky',   url:'', delaySec:3,  freq:'login', rev:0},
+  {id:'aviator',enabled:true, icon:'✈️', title:'Play Aviator!',    desc:'Cash out before the plane flies away. Double your money in seconds!',     btn:'✈️ Play Aviator',   action:'aviator', url:'', delaySec:50, freq:'login', rev:0}
+];
+let adsList = [], adsLoaded = false;
+
+async function loadAdsSettings(){
+  try {
+    const snap = await getDoc(doc(db, 'siteConfig', 'ads'));
+    adsList = (snap.exists() && Array.isArray(snap.data().ads)) ? snap.data().ads : JSON.parse(JSON.stringify(AD_DEFAULTS));
+    adsLoaded = true;
+    renderAds();
+  } catch(e) {
+    document.getElementById('adsList').innerHTML = '<div class="empty-state">❌ Could not load ads: ' + escHtml(e.message) + '</div>';
+  }
+}
+function renderAds(){
+  const el = document.getElementById('adsList');
+  if (!adsList.length) { el.innerHTML = '<div class="empty-state">No ads yet — tap “Add Ad”.</div>'; return; }
+  const lbl = t => '<div class="field-label">' + t + '</div>';
+  el.innerHTML = adsList.map((a, i) => `
+    <div class="card" style="margin-bottom:12px;${a.enabled===false?'opacity:.6;':''}">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div style="font-weight:800;font-size:13px;">${escHtml(a.icon||'📢')} Ad ${i+1} <span style="color:var(--text-dim);font-weight:600;">· ${escHtml(a.title||'untitled')}</span></div>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <label class="switch"><input type="checkbox" ${a.enabled!==false?'checked':''} onchange="adEdit(${i},'enabled',this.checked,true)"><span class="slider"></span></label>
+          <button class="action-btn red" onclick="deleteAd(${i})">🗑</button>
+        </div>
+      </div>
+      <div class="card-row">
+        <div class="field-wrap">${lbl('Icon (emoji)')}<input class="inp" maxlength="4" value="${escHtml(a.icon||'')}" oninput="adEdit(${i},'icon',this.value)"></div>
+        <div class="field-wrap">${lbl('Show after login (seconds)')}<input type="number" class="inp" min="0" step="1" value="${escHtml(a.delaySec??0)}" oninput="adEdit(${i},'delaySec',this.value)"></div>
+      </div>
+      <div class="field-wrap">${lbl('Title')}<input class="inp" maxlength="60" value="${escHtml(a.title||'')}" placeholder="e.g. Join our WhatsApp group!" oninput="adEdit(${i},'title',this.value)"></div>
+      <div class="field-wrap">${lbl('Message')}<textarea class="inp" rows="3" maxlength="300" placeholder="Short description" oninput="adEdit(${i},'desc',this.value)">${escHtml(a.desc||'')}</textarea></div>
+      <div class="card-row">
+        <div class="field-wrap">${lbl('Button text')}<input class="inp" maxlength="40" value="${escHtml(a.btn||'')}" placeholder="e.g. 💬 Join WhatsApp" oninput="adEdit(${i},'btn',this.value)"></div>
+        <div class="field-wrap">${lbl('Button action')}
+          <select class="inp" onchange="adEdit(${i},'action',this.value,true)">
+            <option value="url" ${a.action==='url'?'selected':''}>Open a link (WhatsApp, Telegram…)</option>
+            <option value="aviator" ${a.action==='aviator'?'selected':''}>Go to Aviator</option>
+            <option value="lucky" ${a.action==='lucky'?'selected':''}>Go to Lucky Spin</option>
+            <option value="sports" ${a.action==='sports'?'selected':''}>Go to Sports</option>
+            <option value="none" ${(!a.action||a.action==='none')?'selected':''}>No button (message only)</option>
+          </select>
+        </div>
+      </div>
+      ${a.action==='url' ? `<div class="field-wrap">${lbl('Link URL')}<input class="inp" type="url" value="${escHtml(a.url||'')}" placeholder="https://chat.whatsapp.com/..." oninput="adEdit(${i},'url',this.value)"></div>` : ''}
+      <div class="field-wrap" style="margin-bottom:0;">${lbl('How often')}
+        <select class="inp" onchange="adEdit(${i},'freq',this.value)">
+          <option value="login" ${a.freq!=='once'?'selected':''}>Every time the player logs in</option>
+          <option value="once" ${a.freq==='once'?'selected':''}>Only once per player (until you edit it)</option>
+        </select>
+      </div>
+    </div>`).join('');
+}
+window.adEdit = function(i, k, v, rerender){
+  if (!adsList[i]) return;
+  adsList[i][k] = (k === 'delaySec') ? Math.max(0, Number(v) || 0) : v;
+  if (k !== 'enabled') adsList[i].rev = Date.now();   // edited → "only once" ads show again
+  if (rerender) renderAds();
+};
+window.addAd = function(){
+  adsList.push({ id:'ad_' + Date.now(), enabled:true, icon:'📢', title:'', desc:'', btn:'', action:'url', url:'', delaySec:10, freq:'login', rev:Date.now() });
+  renderAds();
+  setTimeout(() => { const c = document.querySelectorAll('#adsList .card'); if (c.length) c[c.length-1].scrollIntoView({behavior:'smooth', block:'center'}); }, 50);
+};
+window.deleteAd = function(i){
+  if (!confirm('Delete this ad?')) return;
+  adsList.splice(i, 1); renderAds();
+};
+window.saveAds = async function(){
+  for (let i = 0; i < adsList.length; i++) {
+    const a = adsList[i];
+    if (!(a.title || '').trim()) { toast('❌ Ad ' + (i+1) + ' needs a title', 'warn'); return; }
+    if (a.action === 'url' && !/^https?:\/\//i.test((a.url || '').trim())) { toast('❌ Ad ' + (i+1) + ': link must start with https://', 'warn'); return; }
+    if (a.action !== 'none' && !(a.btn || '').trim()) { toast('❌ Ad ' + (i+1) + ' needs button text', 'warn'); return; }
+  }
+  const btn = document.getElementById('saveAdsBtn'); btn.disabled = true;
+  const clean = adsList.map(a => ({ id:a.id, enabled:a.enabled!==false, icon:(a.icon||'').trim()||'📢', title:a.title.trim(), desc:(a.desc||'').trim(), btn:(a.btn||'').trim(), action:a.action||'none', url:(a.url||'').trim(), delaySec:Number(a.delaySec)||0, freq:a.freq==='once'?'once':'login', rev:a.rev||0 }));
+  try {
+    await setDoc(doc(db, 'siteConfig', 'ads'), { ads: clean, updatedAt: serverTimestamp(), updatedBy: currentAdminUid || '' });
+    const st = document.getElementById('adsStatus');
+    st.style.display = 'flex'; st.className = 'status-bar';
+    st.innerHTML = '✅ Saved at ' + new Date().toLocaleTimeString('en-KE') + ' — players see these on their next login';
+    toast('✅ Ads saved!');
+  } catch(e) {
+    toast('❌ Save failed: ' + e.message, 'warn');
+  } finally { btn.disabled = false; }
+};
 
 // ── Crypto deposit wallet settings (siteConfig/cryptoSettings) ──
 const CRYPTO_DEFAULTS = { name:'Binance', network:'TRC-20', coin:'USDT', address:'TLsV52sRDL79HXGGm9yzwKibb6BerEtrU2', minDeposit:5 };
@@ -3033,7 +3143,7 @@ window.switchPage = function(id) {
   document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
   const pg = document.getElementById('page-' + id);
   if (pg) pg.classList.add('active');
-  const titles = { dashboard:'Dashboard', crash:'Crash Points', live:'Live Link', players:'Players', transactions:'Transactions', crypto:'Crypto & Payouts', store:'Store Settings', status:'Connection Status', football:'Football Games', betslips:'Bet Slips', categories:'Game Categories' };
+  const titles = { dashboard:'Dashboard', crash:'Crash Points', live:'Live Link', players:'Players', transactions:'Transactions', crypto:'Crypto & Payouts', ads:'Ads & Popups', store:'Store Settings', status:'Connection Status', football:'Football Games', betslips:'Bet Slips', categories:'Game Categories' };
   document.getElementById('topbarTitle').textContent = titles[id] || id;
   // Find matching nav item
   document.querySelectorAll('.nav-item').forEach(el => {
@@ -3043,6 +3153,7 @@ window.switchPage = function(id) {
   // Lazy load on first visit
   if (id === 'transactions' && !allTx.length && allPlayers.length) generateMockTx();
   if (id === 'store' && !storeLoaded) loadStoreSettings();
+  if (id === 'ads' && !adsLoaded) loadAdsSettings();
   // Set today's date in create game modal when football page opens
   if (id === 'football') {
     const dateEl = document.getElementById('cgDate');

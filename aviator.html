@@ -4415,48 +4415,65 @@ window.addEventListener('resize',resizeCvs);
 // ══════════════════════════════════════════════
 // PRODUCT ADS (once per login / signup)
 // ══════════════════════════════════════════════
-const AD_AVIATOR_DELAY_MS=50000;
-function scheduleSessionAds(){
-  try{sessionStorage.removeItem('scAdsShown_'+USER.uid);}catch(e){}
-  setTimeout(()=>{
-    if(luckySpinConfig.enabled){
-      showProductAd({
-        key:'lucky',
-        icon:'🎰',
-        title:'Play Lucky Spin!',
-        desc:'Spin the wheel and win up to huge prizes — boosted rewards every stake!',
-        btn:'🎰 Play Lucky Spin',
-        nav:'lucky'
-      });
-    }
-  },2500);
-  setTimeout(()=>{
-    showProductAd({
-      key:'aviator',
-      icon:'✈️',
-      title:'Play Aviator!',
-      desc:'Cash out before the plane flies away. Double your money in seconds!',
-      btn:'✈️ Play Aviator',
-      nav:'aviator'
-    });
-  },AD_AVIATOR_DELAY_MS);
+// Ads are managed in Admin → Ads & Popups (Firestore siteConfig/ads). These defaults are only
+// used when the admin hasn't saved an ads list yet.
+const AD_DEFAULTS=[
+  {id:'lucky',  enabled:true,icon:'🎰',title:'Play Lucky Spin!',desc:'Spin the wheel and win up to huge prizes — boosted rewards every stake!',btn:'🎰 Play Lucky Spin',action:'lucky',  url:'',delaySec:3, freq:'login'},
+  {id:'aviator',enabled:true,icon:'✈️',title:'Play Aviator!',   desc:'Cash out before the plane flies away. Double your money in seconds!',btn:'✈️ Play Aviator',  action:'aviator',url:'',delaySec:50,freq:'login'}
+];
+let _adQueue=[],_adShowing=false,_adCurrent=null;
+function _adSeenKey(ad){return 'adSeen_'+(USER&&USER.uid)+'_'+ad.id+'_'+(ad.rev||0);}
+function _adSeen(ad){try{return localStorage.getItem(_adSeenKey(ad))==='1';}catch(e){return false;}}
+function _adMarkSeen(ad){try{localStorage.setItem(_adSeenKey(ad),'1');}catch(e){}}
+async function loadAdsConfig(){
+  try{
+    const s=await getDoc(doc(db,'siteConfig','ads'));
+    if(s.exists()&&Array.isArray(s.data().ads))return s.data().ads;
+  }catch(e){console.warn('ads config',e);}
+  return AD_DEFAULTS;
+}
+async function scheduleSessionAds(){
+  const ads=await loadAdsConfig();
+  ads.forEach(ad=>{
+    if(!ad||ad.enabled===false||!ad.title)return;
+    if(ad.action==='lucky'&&!luckySpinConfig.enabled)return;
+    if(ad.freq==='once'&&_adSeen(ad))return;
+    const ms=Math.max(0,Number(ad.delaySec)||0)*1000;
+    setTimeout(()=>{_adQueue.push(ad);_adPump();},ms);
+  });
+}
+function _adPump(){
+  if(_adShowing||!_adQueue.length)return;
+  showProductAd(_adQueue.shift());
 }
 function showProductAd(ad){
   const m=document.getElementById('adModal');
   if(!m)return;
-  if(m.dataset.key===ad.key)return;
-  m.dataset.key=ad.key;
-  document.getElementById('adIcon').textContent=ad.icon;
-  document.getElementById('adTitle').textContent=ad.title;
-  document.getElementById('adDesc').textContent=ad.desc;
+  _adShowing=true;_adCurrent=ad;
+  document.getElementById('adIcon').textContent=ad.icon||'📢';
+  document.getElementById('adTitle').textContent=ad.title||'';
+  document.getElementById('adDesc').textContent=ad.desc||'';
   const btn=document.getElementById('adBtn');
-  btn.textContent=ad.btn;
-  btn.onclick=()=>{closeProductAd();navTo(ad.nav);};
+  const act=ad.action||'none';
+  if(act==='none'||!ad.btn){btn.style.display='none';}
+  else{
+    btn.style.display='block';
+    btn.textContent=ad.btn;
+    btn.onclick=()=>{
+      closeProductAd();
+      if(act==='url'){
+        if(/^https?:\/\//i.test(ad.url||''))window.open(ad.url,'_blank','noopener');
+      }else navTo(act);
+    };
+  }
+  if(ad.freq==='once')_adMarkSeen(ad);
   m.style.display='flex';
 }
 function closeProductAd(){
   const m=document.getElementById('adModal');
   if(m)m.style.display='none';
+  _adShowing=false;_adCurrent=null;
+  setTimeout(_adPump,600);
 }
 window.closeProductAd=closeProductAd;
 </script>
