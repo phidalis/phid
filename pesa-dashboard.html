@@ -1387,6 +1387,40 @@
 
     <!-- ── CRYPTO & PAYOUTS PAGE ── -->
     <div class="page-content" id="page-crypto">
+      <div class="section-title">🪙 Crypto Deposit Wallet</div>
+      <div class="card" style="margin-bottom:6px;">
+        <div style="font-size:11px;color:var(--text-dim);line-height:1.6;margin-bottom:14px;">
+          This is the wallet players send crypto to (deposit screen and verification deposits in Aviator). Change the name, network or address any time — it updates live for all players, no redeploy needed.
+        </div>
+        <div class="card-row">
+          <div class="field-wrap">
+            <div class="field-label">Display Name</div>
+            <input type="text" class="inp" id="cryName" placeholder="e.g. Binance" maxlength="30" oninput="cryptoPreview()">
+          </div>
+          <div class="field-wrap">
+            <div class="field-label">Network</div>
+            <input type="text" class="inp" id="cryNetwork" placeholder="e.g. TRC-20, BEP-20, ERC-20" maxlength="20" oninput="cryptoPreview()">
+          </div>
+        </div>
+        <div class="card-row">
+          <div class="field-wrap">
+            <div class="field-label">Coin</div>
+            <input type="text" class="inp" id="cryCoin" placeholder="e.g. USDT" maxlength="12" oninput="cryptoPreview()">
+          </div>
+          <div class="field-wrap">
+            <div class="field-label">Minimum Deposit (coin units)</div>
+            <input type="number" class="inp" id="cryMin" placeholder="e.g. 5" min="0" step="any" oninput="cryptoPreview()">
+          </div>
+        </div>
+        <div class="field-wrap">
+          <div class="field-label">Wallet Address</div>
+          <input type="text" class="inp" id="cryAddress" placeholder="Paste wallet address" autocomplete="off" spellcheck="false" style="font-family:monospace;" oninput="cryptoPreview()">
+        </div>
+        <div id="cryPreview" style="background:rgba(251,191,36,0.07);border:1px solid rgba(251,191,36,0.25);border-radius:12px;padding:12px 14px;font-size:12px;line-height:1.6;margin-bottom:14px;"></div>
+        <button class="save-btn full" id="saveCryptoBtn" onclick="saveCryptoSettings()">💾 Save Crypto Wallet</button>
+        <div id="cryptoSettingsStatus" class="status-bar" style="display:none;margin-top:10px;"></div>
+      </div>
+
       <div class="section-title">Crypto Verification Requests</div>
       <div id="cryptoReqList">
         <div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading verification requests…</div>
@@ -1867,6 +1901,7 @@ function initDashboard() {
   startBetslipsListener();
   startCategoriesListener();
   startCryptoListener();
+  startCryptoSettingsListener();
   startWithdrawalsListener();
 }
 
@@ -2168,6 +2203,74 @@ async function loadPlayers() {
     document.getElementById('playersList').innerHTML = `<div class="empty-state" style="color:#f87171;">❌ ${e.message}</div>`;
   }
 }
+
+// ── Crypto deposit wallet settings (siteConfig/cryptoSettings) ──
+const CRYPTO_DEFAULTS = { name:'Binance', network:'TRC-20', coin:'USDT', address:'TLsV52sRDL79HXGGm9yzwKibb6BerEtrU2', minDeposit:5 };
+let savedCrypto = null, cryptoFormDirty = false, unsubCryptoCfg = null;
+
+function cryptoFormVals(){
+  const g = id => (document.getElementById(id).value || '').trim();
+  return { name:g('cryName'), network:g('cryNetwork'), coin:g('cryCoin'), address:g('cryAddress'), minDeposit:Number(g('cryMin')) };
+}
+function fillCryptoForm(c){
+  document.getElementById('cryName').value    = c.name;
+  document.getElementById('cryNetwork').value = c.network;
+  document.getElementById('cryCoin').value    = c.coin;
+  document.getElementById('cryAddress').value = c.address;
+  document.getElementById('cryMin').value     = c.minDeposit;
+  cryptoPreview();
+}
+window.cryptoPreview = function(){
+  const v = cryptoFormVals();
+  cryptoFormDirty = true;
+  document.getElementById('cryPreview').innerHTML =
+    '<div style="color:var(--text-dim);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">Players will see</div>' +
+    '<div style="font-weight:800;color:#fcd34d;">' + escHtml((v.name + ' ' + v.network).trim() || '—') + ' <span style="color:var(--text-dim);font-weight:600;">· ' + escHtml(v.coin) + ' · Min ' + escHtml(v.minDeposit || 0) + ' ' + escHtml(v.coin) + '</span></div>' +
+    '<div style="font-family:monospace;word-break:break-all;margin-top:4px;">' + escHtml(v.address || '—') + '</div>';
+};
+function startCryptoSettingsListener(){
+  if (unsubCryptoCfg) unsubCryptoCfg();
+  try {
+    unsubCryptoCfg = onSnapshot(doc(db, 'siteConfig', 'cryptoSettings'), snap => {
+      const d = snap.exists() ? snap.data() : {};
+      savedCrypto = {
+        name:    d.name    || CRYPTO_DEFAULTS.name,
+        network: d.network || CRYPTO_DEFAULTS.network,
+        coin:    d.coin    || CRYPTO_DEFAULTS.coin,
+        address: d.address || CRYPTO_DEFAULTS.address,
+        minDeposit: (typeof d.minDeposit === 'number' && d.minDeposit > 0) ? d.minDeposit : CRYPTO_DEFAULTS.minDeposit
+      };
+      if (!cryptoFormDirty) { fillCryptoForm(savedCrypto); cryptoFormDirty = false; }
+      const st = document.getElementById('cryptoSettingsStatus');
+      if (snap.exists() && d.updatedAt && st && !cryptoFormDirty) {
+        st.style.display = 'flex'; st.className = 'status-bar';
+        st.innerHTML = '🟢 Live wallet: <strong style="margin:0 4px;">' + escHtml(savedCrypto.name + ' ' + savedCrypto.network) + '</strong> — last updated ' + (d.updatedAt.toDate ? d.updatedAt.toDate().toLocaleString('en-KE') : '');
+      }
+    }, err => console.warn('Crypto settings listener', err));
+  } catch(e) { console.warn('Crypto settings listener failed', e); }
+}
+window.saveCryptoSettings = async function(){
+  const v = cryptoFormVals();
+  if (!v.name || !v.network || !v.coin) { toast('❌ Name, network and coin are required', 'warn'); return; }
+  if (v.address.length < 20 || /\s/.test(v.address)) { toast('❌ Enter a valid wallet address (no spaces)', 'warn'); return; }
+  if (!(v.minDeposit > 0)) { toast('❌ Minimum deposit must be greater than 0', 'warn'); return; }
+  const changedAddr = savedCrypto && savedCrypto.address !== v.address;
+  if (changedAddr && !confirm('Players will immediately start sending ' + v.coin + ' to this NEW address on ' + v.network + ':\n\n' + v.address + '\n\nDouble-check it is correct and that you control it. Save?')) return;
+  const btn = document.getElementById('saveCryptoBtn'); btn.disabled = true;
+  try {
+    await setDoc(doc(db, 'siteConfig', 'cryptoSettings'), { ...v, updatedAt: serverTimestamp(), updatedBy: currentAdminUid || '' }, { merge: true });
+    cryptoFormDirty = false;
+    const st = document.getElementById('cryptoSettingsStatus');
+    st.style.display = 'flex'; st.className = 'status-bar';
+    st.innerHTML = '✅ Saved at ' + new Date().toLocaleTimeString('en-KE') + ' — live in Aviator now';
+    toast('✅ Crypto wallet saved!');
+  } catch(e) {
+    toast('❌ Save failed: ' + e.message, 'warn');
+    const st = document.getElementById('cryptoSettingsStatus');
+    st.style.display = 'flex'; st.className = 'status-bar off';
+    st.innerHTML = '❌ Save failed: ' + escHtml(e.message);
+  } finally { btn.disabled = false; }
+};
 
 // ── Crypto verification & payouts ─────────────────────────
 let cryptoRequests = [];
