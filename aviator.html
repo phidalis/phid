@@ -4421,7 +4421,7 @@ const AD_DEFAULTS=[
   {id:'lucky',  enabled:true,icon:'🎰',title:'Play Lucky Spin!',desc:'Spin the wheel and win up to huge prizes — boosted rewards every stake!',btn:'🎰 Play Lucky Spin',action:'lucky',  url:'',delaySec:3, freq:'login'},
   {id:'aviator',enabled:true,icon:'✈️',title:'Play Aviator!',   desc:'Cash out before the plane flies away. Double your money in seconds!',btn:'✈️ Play Aviator',  action:'aviator',url:'',delaySec:50,freq:'login'}
 ];
-let _adQueue=[],_adShowing=false,_adCurrent=null;
+let _adQueue=[],_adShowing=false,_adCurrent=null,_adsLive=null,_unsubAds=null;
 function _adSeenKey(ad){return 'adSeen_'+(USER&&USER.uid)+'_'+ad.id+'_'+(ad.rev||0);}
 function _adSeen(ad){try{return localStorage.getItem(_adSeenKey(ad))==='1';}catch(e){return false;}}
 function _adMarkSeen(ad){try{localStorage.setItem(_adSeenKey(ad),'1');}catch(e){}}
@@ -4434,12 +4434,18 @@ async function loadAdsConfig(){
 }
 async function scheduleSessionAds(){
   const ads=await loadAdsConfig();
+  // Keep a live copy so toggling/editing an ad in admin applies even to players already logged in
+  try{if(_unsubAds)_unsubAds();_unsubAds=onSnapshot(doc(db,'siteConfig','ads'),s=>{if(s.exists()&&Array.isArray(s.data().ads))_adsLive=s.data().ads;},()=>{});}catch(e){}
   ads.forEach(ad=>{
     if(!ad||ad.enabled===false||!ad.title)return;
     if(ad.action==='lucky'&&!luckySpinConfig.enabled)return;
     if(ad.freq==='once'&&_adSeen(ad))return;
     const ms=Math.max(0,Number(ad.delaySec)||0)*1000;
-    setTimeout(()=>{_adQueue.push(ad);_adPump();},ms);
+    setTimeout(()=>{
+      const cur=_adsLive?_adsLive.find(x=>x&&x.id===ad.id):ad;
+      if(!cur||cur.enabled===false||!cur.title)return;
+      _adQueue.push(cur);_adPump();
+    },ms);
   });
 }
 function _adPump(){

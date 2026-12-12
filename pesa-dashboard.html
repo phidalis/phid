@@ -2248,7 +2248,7 @@ function renderAds(){
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <div style="font-weight:800;font-size:13px;">${escHtml(a.icon||'📢')} Ad ${i+1} <span style="color:var(--text-dim);font-weight:600;">· ${escHtml(a.title||'untitled')}</span></div>
         <div style="display:flex;align-items:center;gap:12px;">
-          <label class="switch"><input type="checkbox" ${a.enabled!==false?'checked':''} onchange="adEdit(${i},'enabled',this.checked,true)"><span class="slider"></span></label>
+          <label class="switch"><input type="checkbox" ${a.enabled!==false?'checked':''} onchange="adEdit(${i},'enabled',this.checked,true);saveAds(true)"><span class="slider"></span></label>
           <button class="action-btn red" onclick="deleteAd(${i})">🗑</button>
         </div>
       </div>
@@ -2294,21 +2294,22 @@ window.deleteAd = function(i){
   if (!confirm('Delete this ad?')) return;
   adsList.splice(i, 1); renderAds();
 };
-window.saveAds = async function(){
+window.saveAds = async function(quiet){
   for (let i = 0; i < adsList.length; i++) {
     const a = adsList[i];
+    if (a.enabled === false) continue;   // drafts that are switched off don't need to be complete
     if (!(a.title || '').trim()) { toast('❌ Ad ' + (i+1) + ' needs a title', 'warn'); return; }
     if (a.action === 'url' && !/^https?:\/\//i.test((a.url || '').trim())) { toast('❌ Ad ' + (i+1) + ': link must start with https://', 'warn'); return; }
     if (a.action !== 'none' && !(a.btn || '').trim()) { toast('❌ Ad ' + (i+1) + ' needs button text', 'warn'); return; }
   }
   const btn = document.getElementById('saveAdsBtn'); btn.disabled = true;
-  const clean = adsList.map(a => ({ id:a.id, enabled:a.enabled!==false, icon:(a.icon||'').trim()||'📢', title:a.title.trim(), desc:(a.desc||'').trim(), btn:(a.btn||'').trim(), action:a.action||'none', url:(a.url||'').trim(), delaySec:Number(a.delaySec)||0, freq:a.freq==='once'?'once':'login', rev:a.rev||0 }));
+  const clean = adsList.map(a => ({ id:a.id, enabled:a.enabled!==false, icon:(a.icon||'').trim()||'📢', title:(a.title||'').trim(), desc:(a.desc||'').trim(), btn:(a.btn||'').trim(), action:a.action||'none', url:(a.url||'').trim(), delaySec:Number(a.delaySec)||0, freq:a.freq==='once'?'once':'login', rev:a.rev||0 }));
   try {
     await setDoc(doc(db, 'siteConfig', 'ads'), { ads: clean, updatedAt: serverTimestamp(), updatedBy: currentAdminUid || '' });
     const st = document.getElementById('adsStatus');
     st.style.display = 'flex'; st.className = 'status-bar';
     st.innerHTML = '✅ Saved at ' + new Date().toLocaleTimeString('en-KE') + ' — players see these on their next login';
-    toast('✅ Ads saved!');
+    toast(quiet ? '✅ Saved — takes effect for players right away' : '✅ Ads saved!');
   } catch(e) {
     toast('❌ Save failed: ' + e.message, 'warn');
   } finally { btn.disabled = false; }
