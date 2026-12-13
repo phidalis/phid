@@ -1907,6 +1907,10 @@ window.doSignup = async function() {
       referrerUid = codeSnap.data().uid || null;
     } catch(e) {
       console.warn('Referral validation failed:', e.message);
+      err.textContent = '⚠️ Could not verify the referral code (network). Please try again.';
+      err.classList.add('show');
+      vBtn.disabled = false; vBtn.textContent = 'CREATE MY ACCOUNT →';
+      return;
     }
     vBtn.disabled = false; vBtn.textContent = 'CREATE MY ACCOUNT →';
   }
@@ -1951,29 +1955,32 @@ window.doSignup = async function() {
       referredBy: referrerUid ? refCodeInput : null,
       createdAt: serverTimestamp(),
     });
-    // Register the code in the public lookup collection so others can use it
-    await setDoc(doc(db,'referralCodes',myRefCode), {
-      uid: cred.user.uid,
-      name: name,
-      createdAt: serverTimestamp(),
-    });
-    // ── Log the referral record. The referrer's own app watches these records
-    // and credits itself its referral bonus per signup — guaranteed, because it only ever
-    // writes to its OWN document (never blocked by security rules). ──
+    // ── Log the referral record FIRST (with retries) so it can't be lost if a later write fails.
+    // The referrer's own app watches these records and credits its bonus per signup. ──
     if (referrerUid && referrerUid !== cred.user.uid) {
-      try {
-        await setDoc(doc(db,'referrals',cred.user.uid), {
-          referrerUid,
-          referrerCode: refCodeInput,
-          referredUid: cred.user.uid,
-          referredName: name,
-          referredPhone: phone,
-          bonus: refereeBonus,
-          status: 'pending',
-          createdAt: serverTimestamp(),
-        });
-      } catch(e) { console.error('Referral record failed:', e.message); }
+      const refRecord = {
+        referrerUid,
+        referrerCode: refCodeInput,
+        referredUid: cred.user.uid,
+        referredName: name,
+        referredPhone: phone,
+        bonus: refereeBonus,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+      };
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try { await setDoc(doc(db,'referrals',cred.user.uid), refRecord); break; }
+        catch(e) { console.error('Referral record failed (attempt ' + attempt + '):', e.message); await new Promise(r => setTimeout(r, 600 * attempt)); }
+      }
     }
+    // Register the code in the public lookup collection so others can use it
+    try {
+      await setDoc(doc(db,'referralCodes',myRefCode), {
+        uid: cred.user.uid,
+        name: name,
+        createdAt: serverTimestamp(),
+      });
+    } catch(e) { console.warn('Code registry write failed (will be repaired on first login):', e.message); }
     sessionStorage.removeItem('refCode');
     sessionStorage.removeItem('refCode');
     // Doc confirmed written — safe to redirect now

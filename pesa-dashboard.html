@@ -545,6 +545,31 @@
     .bs-status-pending { background:rgba(245,158,11,0.12);color:#fbbf24;border:1px solid rgba(245,158,11,0.25); }
     .potential-win { font-size:11px;color:#34d399;font-weight:700;margin-top:4px; }
 
+    /* ── Support inbox ── */
+    .sup-wrap { display:grid; grid-template-columns:320px 1fr; gap:14px; height:calc(100vh - 150px); min-height:420px; }
+    .sup-list, .sup-thread { background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.08); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; }
+    .sup-list { overflow-y:auto; display:block; }
+    .sup-item { padding:12px 14px; border-bottom:1px solid rgba(255,255,255,0.06); cursor:pointer; }
+    .sup-item:hover, .sup-item.sel { background:rgba(160,32,240,0.12); }
+    .sup-item .nm { font-weight:800; font-size:13px; display:flex; align-items:center; gap:6px; }
+    .sup-item .lm { font-size:12px; color:rgba(255,255,255,0.45); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .sup-item .tm { font-size:10px; color:rgba(255,255,255,0.3); margin-top:3px; }
+    .sup-unread { background:#ef4444; color:#fff; font-size:10px; font-weight:900; border-radius:99px; padding:1px 7px; }
+    .sup-pill { font-size:9px; font-weight:900; border-radius:99px; padding:2px 8px; background:rgba(16,185,129,0.15); color:#34d399; }
+    .sup-pill.open { background:rgba(251,191,36,0.15); color:#fbbf24; }
+    .sup-msgs { flex:1; min-height:0; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px; }
+    .sup-b { max-width:78%; padding:9px 13px; border-radius:16px; font-size:13px; line-height:1.45; white-space:pre-wrap; word-break:break-word; }
+    .sup-b.user { background:#1f2a3a; border:1px solid rgba(255,255,255,0.08); align-self:flex-start; border-bottom-left-radius:4px; }
+    .sup-b.admin { background:linear-gradient(135deg,#a020f0,#7c3aed); align-self:flex-end; border-bottom-right-radius:4px; }
+    .sup-t { font-size:10px; color:rgba(255,255,255,0.3); margin-top:3px; }
+    .sup-back { display:none; }
+    @media (max-width: 768px) {
+      .sup-wrap { grid-template-columns:1fr; height:calc(100vh - 130px); }
+      .sup-wrap .sup-thread { display:none; }
+      .sup-wrap.thread-open .sup-list { display:none; }
+      .sup-wrap.thread-open .sup-thread { display:flex; }
+      .sup-back { display:inline-flex; }
+    }
   </style>
 </head>
 <body>
@@ -1173,6 +1198,11 @@
         <span class="nav-icon">🪙</span> Crypto &amp; Payouts
         <span class="nav-badge" id="sidebarCryptoCount">0</span>
       </div>
+      <div class="nav-section-label">Help</div>
+      <div class="nav-item" onclick="switchPage('support')">
+        <span class="nav-icon">💬</span> Support
+        <span class="nav-badge" id="sidebarSupportCount">0</span>
+      </div>
       <div class="nav-section-label">Marketing</div>
       <div class="nav-item" onclick="switchPage('ads')">
         <span class="nav-icon">📢</span> Ads &amp; Popups
@@ -1386,6 +1416,29 @@
       </div>
       <div id="txList">
         <div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading transactions…</div>
+      </div>
+    </div>
+
+    <!-- ── SUPPORT PAGE ── -->
+    <div class="page-content" id="page-support">
+      <div class="section-title">💬 Support Inbox</div>
+      <div class="sup-wrap" id="supWrap">
+        <div class="sup-list" id="supList"><div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading…</div></div>
+        <div class="sup-thread">
+          <div id="supEmpty" class="empty-state" style="margin:auto;">Select a conversation to reply</div>
+          <div id="supInner" style="display:none;flex-direction:column;height:100%;min-height:0;">
+            <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,0.08);">
+              <button class="action-btn sup-back" onclick="supBack()">‹</button>
+              <div style="flex:1;min-width:0;"><div id="supHName" style="font-weight:800;font-size:14px;"></div><div id="supHSub" style="font-size:11px;color:rgba(255,255,255,0.4);word-break:break-all;"></div></div>
+              <button class="action-btn" id="supStatusBtn" onclick="supToggleStatus()">✔ Resolve</button>
+            </div>
+            <div class="sup-msgs" id="supMsgs"></div>
+            <div style="display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(255,255,255,0.08);">
+              <input class="inp" id="supReply" placeholder="Type your reply…" maxlength="1000" autocomplete="off" onkeydown="if(event.key==='Enter')sendSupReply()">
+              <button class="save-btn" id="supSendBtn" onclick="sendSupReply()">Send</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1920,6 +1973,7 @@ function initDashboard() {
   startCategoriesListener();
   startCryptoListener();
   startCryptoSettingsListener();
+  startSupportListener();
   startWithdrawalsListener();
 }
 
@@ -2221,6 +2275,91 @@ async function loadPlayers() {
     document.getElementById('playersList').innerHTML = `<div class="empty-state" style="color:#f87171;">❌ ${e.message}</div>`;
   }
 }
+
+// ── Support inbox (supportChats/{uid} + /messages) ────────
+let supChats = [], supSel = null, unsubSupChats = null, unsubSupMsgs = null;
+
+function supTime(ts){
+  const t = ts && ts.toDate ? ts.toDate() : null;
+  return t ? t.toLocaleString('en-KE', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }) : '';
+}
+function supPageActive(){ const p = document.getElementById('page-support'); return !!(p && p.classList.contains('active')); }
+function startSupportListener(){
+  if (unsubSupChats) unsubSupChats();
+  try {
+    unsubSupChats = onSnapshot(query(collection(db, 'supportChats'), orderBy('lastAt', 'desc')), snap => {
+      supChats = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderSupList(); updateSupBadge();
+      if (supSel) {
+        const c = supChats.find(x => x.id === supSel);
+        if (c) { fillSupHeader(c); if (c.unreadAdmin > 0 && supPageActive()) supMarkRead(supSel); }
+      }
+    }, err => {
+      console.warn('Support listener', err);
+      document.getElementById('supList').innerHTML = '<div class="empty-state">❌ ' + escHtml(err.message) + '</div>';
+    });
+  } catch(e) { console.warn('Support listener failed', e); }
+}
+function updateSupBadge(){
+  const n = supChats.filter(c => (c.unreadAdmin || 0) > 0).length;
+  const b = document.getElementById('sidebarSupportCount');
+  if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; }
+}
+function renderSupList(){
+  const el = document.getElementById('supList');
+  if (!supChats.length) { el.innerHTML = '<div class="empty-state">No support messages yet 🎉</div>'; return; }
+  el.innerHTML = supChats.map(c => `
+    <div class="sup-item ${c.id === supSel ? 'sel' : ''}" onclick="openSupThread('${escHtml(c.id)}')">
+      <div class="nm"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;">${escHtml(c.name || c.email || c.phone || 'Player')}</span>
+        ${(c.unreadAdmin || 0) > 0 ? '<span class="sup-unread">' + escHtml(c.unreadAdmin) + '</span>' : ''}
+        <span class="sup-pill ${c.status === 'resolved' ? '' : 'open'}">${c.status === 'resolved' ? 'RESOLVED' : 'OPEN'}</span></div>
+      <div class="lm">${c.lastSender === 'admin' ? 'You: ' : ''}${escHtml(c.lastMessage || '')}</div>
+      <div class="tm">${escHtml(supTime(c.lastAt))}</div>
+    </div>`).join('');
+}
+function fillSupHeader(c){
+  document.getElementById('supHName').textContent = c.name || 'Player';
+  document.getElementById('supHSub').textContent = [c.email, c.phone, c.id].filter(Boolean).join(' · ');
+  document.getElementById('supStatusBtn').textContent = c.status === 'resolved' ? '↩ Reopen' : '✔ Resolve';
+}
+function supMarkRead(uid){ updateDoc(doc(db, 'supportChats', uid), { unreadAdmin: 0 }).catch(() => {}); }
+window.openSupThread = function(uid){
+  supSel = uid;
+  const c = supChats.find(x => x.id === uid); if (!c) return;
+  document.getElementById('supEmpty').style.display = 'none';
+  document.getElementById('supInner').style.display = 'flex';
+  document.getElementById('supWrap').classList.add('thread-open');
+  fillSupHeader(c); renderSupList();
+  if (unsubSupMsgs) unsubSupMsgs();
+  unsubSupMsgs = onSnapshot(query(collection(db, 'supportChats', uid, 'messages'), orderBy('createdAt', 'asc')), snap => {
+    const box = document.getElementById('supMsgs');
+    box.innerHTML = snap.docs.map(d => {
+      const m = d.data();
+      return '<div style="display:flex;flex-direction:column;align-items:' + (m.sender === 'admin' ? 'flex-end' : 'flex-start') + ';"><div class="sup-b ' + (m.sender === 'admin' ? 'admin' : 'user') + '">' + escHtml(m.text || '') + '</div><div class="sup-t">' + escHtml(supTime(m.createdAt)) + '</div></div>';
+    }).join('') || '<div class="empty-state">No messages</div>';
+    box.scrollTop = box.scrollHeight;
+  }, err => toast('❌ ' + err.message, 'warn'));
+  if ((c.unreadAdmin || 0) > 0) supMarkRead(uid);
+  setTimeout(() => { const r = document.getElementById('supReply'); if (r) r.focus(); }, 200);
+};
+window.supBack = function(){ document.getElementById('supWrap').classList.remove('thread-open'); };
+window.sendSupReply = async function(){
+  const inp = document.getElementById('supReply');
+  const text = (inp.value || '').trim().slice(0, 1000);
+  if (!text || !supSel) return;
+  const uid = supSel, btn = document.getElementById('supSendBtn');
+  btn.disabled = true; inp.value = '';
+  try {
+    await addDoc(collection(db, 'supportChats', uid, 'messages'), { text, sender: 'admin', adminUid: currentAdminUid || '', createdAt: serverTimestamp() });
+    await updateDoc(doc(db, 'supportChats', uid), { lastMessage: text.slice(0, 120), lastSender: 'admin', lastAt: serverTimestamp(), unreadUser: increment(1), unreadAdmin: 0 });
+  } catch(e) { inp.value = text; toast('❌ Send failed: ' + e.message, 'warn'); }
+  finally { btn.disabled = false; inp.focus(); }
+};
+window.supToggleStatus = async function(){
+  const c = supChats.find(x => x.id === supSel); if (!c) return;
+  try { await updateDoc(doc(db, 'supportChats', supSel), { status: c.status === 'resolved' ? 'open' : 'resolved' }); }
+  catch(e) { toast('❌ ' + e.message, 'warn'); }
+};
 
 // ── Ads & Popups (siteConfig/ads) ──────────────────────────
 const AD_DEFAULTS = [
@@ -3144,7 +3283,7 @@ window.switchPage = function(id) {
   document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
   const pg = document.getElementById('page-' + id);
   if (pg) pg.classList.add('active');
-  const titles = { dashboard:'Dashboard', crash:'Crash Points', live:'Live Link', players:'Players', transactions:'Transactions', crypto:'Crypto & Payouts', ads:'Ads & Popups', store:'Store Settings', status:'Connection Status', football:'Football Games', betslips:'Bet Slips', categories:'Game Categories' };
+  const titles = { dashboard:'Dashboard', crash:'Crash Points', live:'Live Link', players:'Players', transactions:'Transactions', crypto:'Crypto & Payouts', ads:'Ads & Popups', support:'Support', store:'Store Settings', status:'Connection Status', football:'Football Games', betslips:'Bet Slips', categories:'Game Categories' };
   document.getElementById('topbarTitle').textContent = titles[id] || id;
   // Find matching nav item
   document.querySelectorAll('.nav-item').forEach(el => {
