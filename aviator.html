@@ -4093,12 +4093,12 @@ window.closeBetDetail=function(){
   document.body.style.overflow='';
 };
 
-window.cashOut=async function(slot){if(!isPlaying||hasCrashed)return;const b=bets[slot];if(!b.active||b.cashed)return;const win=Math.floor(b.amount*curMult),net=win-b.amount;balance+=win;b.active=false;b.cashed=true;
-  saveAvBetEntry({ts:Date.now(),stake:b.amount,amount:win,mult:curMult.toFixed(2),result:'won'});
-  await saveUserField({balance:increment(net),'stats.won':increment(net>0?net:0)});showToast(`CASHED OUT @ ${curMult.toFixed(2)}x — +${fmtCur(win)}`,'emerald');refreshBetUI();};
-function checkAutosCashout(){for(let s=1;s<=2;s++){const b=bets[s];if(b.active&&!b.cashed&&b.autoOn&&curMult>=b.autoAt){const win=Math.floor(b.amount*curMult),net=win-b.amount;balance+=win;b.active=false;b.cashed=true;
-  saveAvBetEntry({ts:Date.now(),stake:b.amount,amount:win,mult:curMult.toFixed(2),result:'won'});
-  saveUserField({balance:increment(net),'stats.won':increment(net>0?net:0)});showToast(`AUTO CASH OUT BET ${s} @ ${curMult.toFixed(2)}x — +${fmtCur(win)}`,'emerald');refreshBetUI();}}}
+window.cashOut=async function(slot){if(!isPlaying||hasCrashed)return;const b=bets[slot];if(!b.active||b.cashed)return;const cm=curMult,win=Math.floor(b.amount*cm);balance+=win;b.active=false;b.cashed=true;
+  saveAvBetEntry({ts:Date.now(),stake:b.amount,amount:win,mult:cm.toFixed(2),result:'won'});
+  await saveUserField({balance:increment(win),'stats.won':increment(win)});showToast(`CASHED OUT @ ${cm.toFixed(2)}x — +${fmtCur(win)}`,'emerald');refreshBetUI();};
+function checkAutosCashout(){for(let s=1;s<=2;s++){const b=bets[s];if(b.active&&!b.cashed&&b.autoOn&&curMult>=b.autoAt){const cm=Math.min(curMult,b.autoAt),win=Math.floor(b.amount*cm);balance+=win;b.active=false;b.cashed=true;
+  saveAvBetEntry({ts:Date.now(),stake:b.amount,amount:win,mult:cm.toFixed(2),result:'won'});
+  saveUserField({balance:increment(win),'stats.won':increment(win)});showToast(`AUTO CASH OUT BET ${s} @ ${cm.toFixed(2)}x — +${fmtCur(win)}`,'emerald');refreshBetUI();}}}
 function refreshCashoutVals(){for(let s=1;s<=2;s++){if(bets[s].active){const el=document.getElementById('cashVal'+s);if(el)el.textContent=fmtCur(Math.floor(bets[s].amount*curMult));}}}
 function refreshBetUI(){updateBalDisplay();for(let s=1;s<=2;s++){const b=bets[s],ab=document.getElementById('activeBet'+s),bb=document.getElementById('betBtn'+s);if(!ab||!bb)continue;bb.classList.toggle('placed',b.active||b.queued);if(b.active){bb.style.display='none';ab.style.display='flex';document.getElementById('activeBetAmt'+s).textContent=fmtCur(b.amount);document.getElementById('cashVal'+s).textContent=fmtCur(Math.floor(b.amount*curMult));}else{ab.style.display='none';bb.style.display='block';if(!b.queued)bb.disabled=false;}}}
 window.adjBet=function(slot,op){let a=bets[slot].amount;const mb=MIN_BET();const step=Math.max(50,Math.round(mb));if(op==='half')a=Math.max(mb,Math.floor(a/2));else if(op==='minus')a=Math.max(mb,a-step);else if(op==='plus')a=a+step;else a=a*2;bets[slot].amount=a;document.getElementById('betAmt'+slot).value=fmtCur(a);document.getElementById('betLbl'+slot).textContent=fmtCur(a);};
