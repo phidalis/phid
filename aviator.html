@@ -754,7 +754,7 @@
         <div class="profile-menu-item" onclick="navTo('mybets')"><div class="w-10 h-10 bg-blue-500/15 rounded-2xl flex items-center justify-center text-xl">📋</div><div class="flex-1"><div class="font-bold">My Bets</div><div class="text-white/40 text-xs">Bet history &amp; results</div></div><span class="text-white/30">›</span></div>
         <div class="profile-menu-item" onclick="openDeposit()"><div class="w-10 h-10 bg-green-500/15 rounded-2xl flex items-center justify-center text-xl">📱</div><div class="flex-1"><div class="font-bold">Deposit Funds</div><div class="text-white/40 text-xs" id="profDepSub">Instant · Secure</div></div><span class="text-white/30">›</span></div>
         <div class="profile-menu-item" onclick="openWithdraw()"><div class="w-10 h-10 bg-yellow-500/15 rounded-2xl flex items-center justify-center text-xl">⬇️</div><div class="flex-1"><div class="font-bold">Withdraw Funds</div><div class="text-white/40 text-xs" id="profWdSub">Fast · No fees</div></div><span class="text-white/30">›</span></div>
-        <div class="profile-menu-item" onclick="openSupport()"><div class="w-10 h-10 bg-sky-500/15 rounded-2xl flex items-center justify-center text-xl">💬</div><div class="flex-1"><div class="font-bold">Support</div><div class="text-white/40 text-xs">Chat with our team</div></div><span id="supportBadge" style="display:none;background:#ef4444;color:white;font-size:10px;font-weight:900;border-radius:99px;padding:2px 8px;margin-right:6px;">NEW</span><span class="text-white/30">›</span></div>
+        <div class="profile-menu-item" onclick="openSupport()"><div class="w-10 h-10 bg-sky-500/15 rounded-2xl flex items-center justify-center text-xl">💬</div><div class="flex-1"><div class="font-bold">Support</div><div class="text-white/40 text-xs">Chat with our team</div></div><span class="text-white/30">›</span></div>
         <div class="profile-menu-item" onclick="openChangePassword()"><div class="w-10 h-10 bg-purple-500/15 rounded-2xl flex items-center justify-center text-xl">🔑</div><div class="flex-1"><div class="font-bold">Change Password</div><div class="text-white/40 text-xs">Update your login password</div></div><span class="text-white/30">›</span></div>
       </div>
       <button onclick="doLogout()" class="btn-red w-full py-4 text-base font-black rounded-2xl">🚪 Sign Out</button>
@@ -1042,20 +1042,6 @@
     </div>
     <button id="wdConfirmBtn" onclick="confirmWithdraw()" class="btn-cash w-full py-5 text-xl font-black rounded-2xl flex items-center justify-center gap-3"><span id="wdBtnTxt">CONFIRM WITHDRAWAL</span></button>
     <p class="text-center text-white/20 text-xs mt-4" id="minWdNote">Minimum withdrawal: KES 200</p>
-  </div>
-</div>
-
-<!-- SUPPORT CHAT SCREEN -->
-<div id="supportScreen" class="overlay-screen" style="overflow:hidden;">
-  <div class="flex items-center gap-3 px-4 py-4 border-b border-white/8 bg-[#1a2b3d] flex-shrink-0">
-    <button onclick="closeSupport()" class="w-9 h-9 bg-white/8 rounded-2xl flex items-center justify-center text-xl">‹</button>
-    <div class="flex-1"><div class="font-black text-lg" style="line-height:1.1;">Support</div><div class="text-xs text-white/40">We reply as soon as we can</div></div>
-    <div style="width:10px;height:10px;border-radius:50%;background:#22c55e;"></div>
-  </div>
-  <div id="supMsgs" style="flex:1;min-height:0;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;"></div>
-  <div style="flex-shrink:0;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#1a2b3d;border-top:1px solid rgba(255,255,255,0.08);">
-    <input id="supInput" type="text" maxlength="1000" placeholder="Type your message…" autocomplete="off" class="inp" style="flex:1;" onkeydown="if(event.key==='Enter'){sendSupportMsg();}">
-    <button id="supSendBtn" onclick="sendSupportMsg()" style="background:linear-gradient(135deg,#facc15,#eab308);color:#000;font-weight:900;border:none;border-radius:14px;padding:0 18px;cursor:pointer;">Send</button>
   </div>
 </div>
 
@@ -2622,77 +2608,13 @@ window.shareReferralLink=async function(){
 };
 
 // ══════════════════════════════════════════════
-// SUPPORT CHAT — Supabase supportChats/{uid} + /messages
+// SUPPORT — chat now lives in its own page (support.html)
+// If it is hosted elsewhere, put the full URL here e.g. 'https://support.example.com/support.html'
 // ══════════════════════════════════════════════
-let _unsubSupMsgs=null,_unsubSupChat=null,_supOpen=false,_supSending=false;
-function _supBadge(n){const b=document.getElementById('supportBadge');if(b)b.style.display=n>0?'inline-block':'none';}
-function startSupportListener(){
-  try{
-    if(_unsubSupChat)_unsubSupChat();
-    const ref=doc(db,'supportChats',USER.uid);
-    let first=true,prev=0;
-    _unsubSupChat=onSnapshot(ref,snap=>{
-      const n=snap.exists?(Number(snap.data().unreadUser)||0):0;
-      if(_supOpen){
-        if(n>0)updateDoc(ref,{unreadUser:0}).catch(()=>{});
-        _supBadge(0);
-      }else{
-        _supBadge(n);
-        if(!first&&n>prev)showToast('💬 New reply from support','emerald');
-      }
-      prev=n;first=false;
-    },()=>{});
-  }catch(e){console.warn('support listener',e);}
-}
-function _supRender(docs){
-  const box=document.getElementById('supMsgs');if(!box)return;
-  box.innerHTML='';
-  const add=(text,mine,time)=>{
-    const row=document.createElement('div');
-    row.style.cssText='display:flex;flex-direction:column;align-items:'+(mine?'flex-end':'flex-start')+';';
-    const b=document.createElement('div');
-    b.style.cssText='max-width:82%;padding:10px 14px;border-radius:'+(mine?'18px 18px 4px 18px':'18px 18px 18px 4px')+';font-size:14px;line-height:1.45;word-break:break-word;white-space:pre-wrap;'+(mine?'background:#eab308;color:#000;font-weight:600;':'background:#1a2b3d;color:#fff;border:1px solid rgba(255,255,255,0.08);');
-    b.textContent=text;row.appendChild(b);
-    if(time){const t=document.createElement('div');t.style.cssText='font-size:10px;color:rgba(255,255,255,0.3);margin-top:3px;padding:0 4px;';t.textContent=time;row.appendChild(t);}
-    box.appendChild(row);
-  };
-  add('👋 Hi! How can we help you today? Send us a message and our support team will reply here.',false,'');
-  docs.forEach(d=>{
-    const m=d.data();
-    const dt=(m.createdAt&&m.createdAt.toDate)?m.createdAt.toDate():new Date();
-    add(m.text||'',m.sender==='user',dt.toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'})+' · '+dt.toLocaleDateString('en-KE',{day:'2-digit',month:'short'}));
-  });
-  box.scrollTop=box.scrollHeight;
-}
+const SUPPORT_URL='support.html';
 window.openSupport=function(){
-  const el=document.getElementById('supportScreen');if(!el)return;
-  el.classList.add('open');_supOpen=true;_supBadge(0);
-  updateDoc(doc(db,'supportChats',USER.uid),{unreadUser:0}).catch(()=>{});
-  if(_unsubSupMsgs)_unsubSupMsgs();
-  _unsubSupMsgs=onSnapshot(query(collection(db,'supportChats',USER.uid,'messages'),orderBy('createdAt','asc')),snap=>_supRender(snap.docs),e=>{console.warn('support msgs',e);showToast('Could not load messages','red');});
-  _supRender([]);
-  setTimeout(()=>{const i=document.getElementById('supInput');if(i)i.focus();},300);
-};
-window.closeSupport=function(){
-  const el=document.getElementById('supportScreen');if(el)el.classList.remove('open');
-  _supOpen=false;
-  if(_unsubSupMsgs){_unsubSupMsgs();_unsubSupMsgs=null;}
-};
-window.sendSupportMsg=async function(){
-  const inp=document.getElementById('supInput');if(!inp||_supSending)return;
-  const text=inp.value.trim().slice(0,1000);if(!text)return;
-  _supSending=true;inp.value='';
-  try{
-    await addDoc(collection(db,'supportChats',USER.uid,'messages'),{text,sender:'user',createdAt:serverTimestamp()});
-    const u=userData||{};
-    await setDoc(doc(db,'supportChats',USER.uid),{
-      uid:USER.uid,name:u.name||u.displayName||'',email:u.email||USER.email||'',phone:u.phone||'',
-      lastMessage:text.slice(0,120),lastSender:'user',lastAt:serverTimestamp(),
-      unreadAdmin:increment(1),status:'open'
-    },{merge:true});
-  }catch(e){
-    console.warn('support send',e);inp.value=text;showToast('Could not send. Try again.','red');
-  }finally{_supSending=false;inp.focus();}
+  const ph=(userData&&userData.phone)?String(userData.phone):'';
+  window.location.href=SUPPORT_URL+(ph?(SUPPORT_URL.includes('?')?'&':'?')+'phone='+encodeURIComponent(ph):'');
 };
 
 // ── STORE CONFIG ──
@@ -2907,7 +2829,6 @@ onAuthStateChanged(auth,async user=>{
   startReferralListener();
   ensureReferralCode();      // make sure my code is in the public registry so others can use it
   ensureReferralRecord();    // repair a missing referral record from signup
-  startSupportListener();
   // Kick off the first round automatically — no admin dashboard needed.
   ensureRoundRunning();
   // Restore any picks transferred from index.html (placed on this page)
@@ -3281,8 +3202,8 @@ async function addTransaction(tx){
 }
 window.doLogout=async function(){
   const stop=f=>{try{if(typeof f==='function')f();}catch(e){console.warn('unsubscribe failed',e);}};
-  stop(unsubUser);stop(_unsubSupChat);stop(_unsubSupMsgs);stop(unsubCrypto);stop(unsubStore);stop(unsubReferrals);stop(unsubQueue);stop(_unsubAds);
-  unsubUser=_unsubSupChat=_unsubSupMsgs=unsubCrypto=unsubStore=unsubReferrals=unsubQueue=_unsubAds=null;
+  stop(unsubUser);stop(unsubCrypto);stop(unsubStore);stop(unsubReferrals);stop(unsubQueue);stop(_unsubAds);
+  unsubUser=unsubCrypto=unsubStore=unsubReferrals=unsubQueue=_unsubAds=null;
   if(_lifecycleTimer){clearInterval(_lifecycleTimer);_lifecycleTimer=null;}
   try{if(USER)sessionStorage.removeItem('scAdsShown_'+USER.uid);}catch(e){}
   try{await flushRounds();}catch(e){}
