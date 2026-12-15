@@ -181,29 +181,17 @@
 <script type="module">
 'use strict';
 
-const FIREBASE_CONFIG = {
-  apiKey:            "AIzaSyBfGx3mLuZ85b_JkRUJXwloLJXNT3uyn7M",
-  authDomain:        "aviator-23914.firebaseapp.com",
-  projectId:         "aviator-23914",
-  storageBucket:     "aviator-23914.firebasestorage.app",
-  messagingSenderId: "139941060687",
-  appId:             "1:139941060687:web:c20f9bafa9d8d3aacf4a3a"
-};
-
-// ── ADMIN SEED (remove after first login saves to Firestore) ──────────────
-// This creates an admin record in Firestore on first successful login.
+// ── ADMIN SEED (remove after first login saves to Supabase) ──────────────
+// This creates an admin record in Supabase on first successful login.
 const SEED_ADMIN_EMAIL = "admin@sportybet.site";
 // ─────────────────────────────────────────────────────────────────────────
 
-import { initializeApp }    from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged }
-  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp }
-  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeApp, getAuth, signInWithEmailAndPassword, onAuthStateChanged,
+  getDb, doc, getDoc, setDoc, serverTimestamp } from './supabase-compat.js';
 
-const fbApp = initializeApp(FIREBASE_CONFIG);
-const auth  = getAuth(fbApp);
-const db    = getFirestore(fbApp);
+const sbApp = initializeApp();
+const auth  = getAuth(sbApp);
+const db    = getDb(sbApp);
 
 // ── Check if already logged in ────────────────────────────────
 onAuthStateChanged(auth, async user => {
@@ -215,7 +203,7 @@ onAuthStateChanged(auth, async user => {
 async function checkAdmin(uid) {
   try {
     const snap = await getDoc(doc(db, 'admins', uid));
-    return snap.exists();
+    return snap.exists;
   } catch(e) { return false; }
 }
 
@@ -239,11 +227,11 @@ window.doLogin = async function() {
     const cred = await signInWithEmailAndPassword(auth, email, pass);
     const user = cred.user;
 
-    // Check Firestore admins collection
+    // Check Supabase admins collection
     const adminRef  = doc(db, 'admins', user.uid);
     const adminSnap = await getDoc(adminRef);
 
-    if (!adminSnap.exists()) {
+    if (!adminSnap.exists) {
       // Seed admin on first login if email matches seed
       if (email === SEED_ADMIN_EMAIL) {
         await setDoc(adminRef, {

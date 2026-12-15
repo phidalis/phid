@@ -755,6 +755,7 @@
         <div class="profile-menu-item" onclick="openDeposit()"><div class="w-10 h-10 bg-green-500/15 rounded-2xl flex items-center justify-center text-xl">📱</div><div class="flex-1"><div class="font-bold">Deposit Funds</div><div class="text-white/40 text-xs" id="profDepSub">Instant · Secure</div></div><span class="text-white/30">›</span></div>
         <div class="profile-menu-item" onclick="openWithdraw()"><div class="w-10 h-10 bg-yellow-500/15 rounded-2xl flex items-center justify-center text-xl">⬇️</div><div class="flex-1"><div class="font-bold">Withdraw Funds</div><div class="text-white/40 text-xs" id="profWdSub">Fast · No fees</div></div><span class="text-white/30">›</span></div>
         <div class="profile-menu-item" onclick="openSupport()"><div class="w-10 h-10 bg-sky-500/15 rounded-2xl flex items-center justify-center text-xl">💬</div><div class="flex-1"><div class="font-bold">Support</div><div class="text-white/40 text-xs">Chat with our team</div></div><span id="supportBadge" style="display:none;background:#ef4444;color:white;font-size:10px;font-weight:900;border-radius:99px;padding:2px 8px;margin-right:6px;">NEW</span><span class="text-white/30">›</span></div>
+        <div class="profile-menu-item" onclick="openChangePassword()"><div class="w-10 h-10 bg-purple-500/15 rounded-2xl flex items-center justify-center text-xl">🔑</div><div class="flex-1"><div class="font-bold">Change Password</div><div class="text-white/40 text-xs">Update your login password</div></div><span class="text-white/30">›</span></div>
       </div>
       <button onclick="doLogout()" class="btn-red w-full py-4 text-base font-black rounded-2xl">🚪 Sign Out</button>
     </div>
@@ -1164,6 +1165,20 @@
   </div>
 </div>
 
+<!-- CHANGE PASSWORD MODAL -->
+<div id="cpOverlay" style="display:none;position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,0.75);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:24px;" onclick="if(event.target===this)closeChangePassword()">
+  <div style="background:#1a2b3d;border-radius:28px;padding:28px 22px;max-width:340px;width:100%;">
+    <div style="font-size:20px;font-weight:900;margin-bottom:4px;">🔑 Change Password</div>
+    <div style="font-size:12px;color:rgba(255,255,255,0.45);margin-bottom:16px;">Enter your current password, then choose a new one.</div>
+    <input type="password" id="cpOld" placeholder="Current password" autocomplete="current-password" style="width:100%;background:#121e2a;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:15px;outline:none;box-sizing:border-box;margin-bottom:10px;">
+    <input type="password" id="cpNew" placeholder="New password (min 4 characters)" autocomplete="new-password" style="width:100%;background:#121e2a;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:15px;outline:none;box-sizing:border-box;margin-bottom:10px;">
+    <input type="password" id="cpNew2" placeholder="Confirm new password" autocomplete="new-password" style="width:100%;background:#121e2a;border:1.5px solid rgba(255,255,255,0.1);border-radius:14px;padding:14px 16px;color:white;font-size:15px;outline:none;box-sizing:border-box;margin-bottom:10px;">
+    <div id="cpErr" style="display:none;color:#fca5a5;font-size:12px;font-weight:700;margin-bottom:10px;"></div>
+    <button id="cpBtn" onclick="submitChangePassword()" style="width:100%;padding:13px;border:none;border-radius:14px;font-size:14px;font-weight:900;cursor:pointer;background:#f97316;color:white;margin-bottom:8px;">UPDATE PASSWORD</button>
+    <button onclick="closeChangePassword()" style="width:100%;padding:11px;border:none;border-radius:14px;font-size:13px;font-weight:700;cursor:pointer;background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.6);">Cancel</button>
+  </div>
+</div>
+
 <!-- BOTTOM NAV -->
 <div id="bottomNav" class="bg-[#1a2b3d] border-t border-white/8 flex items-stretch px-1 py-1">
   <button id="bnav-home" onclick="navTo('sports')" class="bnav-btn active">
@@ -1191,12 +1206,9 @@
 
 <script type="module">
 'use strict';
-const FIREBASE_CONFIG={apiKey:"AIzaSyBfGx3mLuZ85b_JkRUJXwloLJXNT3uyn7M",authDomain:"aviator-23914.firebaseapp.com",projectId:"aviator-23914",storageBucket:"aviator-23914.firebasestorage.app",messagingSenderId:"139941060687",appId:"1:139941060687:web:c20f9bafa9d8d3aacf4a3a",measurementId:"G-031VMZEKHE"};
 const BACKEND_URL="https://sportybet-jjiu.onrender.com";
-import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import{getAuth,signOut,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import{getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,arrayUnion,increment,serverTimestamp,onSnapshot,collection,addDoc,getDocs,query,where,orderBy,runTransaction}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-const app=initializeApp(FIREBASE_CONFIG);const auth=getAuth(app);const db=getFirestore(app);
+import{initializeApp,getAuth,signOut,updatePassword,onAuthStateChanged,getDb,doc,getDoc,setDoc,updateDoc,deleteDoc,arrayUnion,increment,serverTimestamp,onSnapshot,collection,addDoc,getDocs,query,where,orderBy,runTransaction}from'./supabase-compat.js';
+const sbApp=initializeApp();const auth=getAuth(sbApp);const db=getDb(sbApp);
 let USER=null,userData=null,balance=0,crashHist=[2.30,2.28,1.74,2.29,28.70,1.05,4.10,93.31],unsubUser=null;
 let storeConfig={depositsEnabled:true,minDeposit:100,maxDeposit:100000,withdrawalsEnabled:true,minWithdrawal:200,maxWithdrawal:50000,withdrawLockAmount:500,minBet:50,referrerBonus:20,refereeBonus:20};
 let luckySpinConfig={
@@ -1214,7 +1226,7 @@ let luckySpinConfig={
 let unsubStore=null;
 
 // ── SPORTS DATA ──
-// All games come from Firestore — no hardcoded games
+// All games come from Supabase — no hardcoded games
 
 let betslipSelections=[],sportsBets=[];
 
@@ -1277,14 +1289,14 @@ function startMyFootBetsListener(){
     const myBets=snap.docs.map(d=>({id:d.id,...d.data()}))
       .filter(b=>b.playerId===USER.uid&&(b.placedAt||0)>thirtyDaysAgo);
 
-    // Rebuild sportsBets fully from Firestore, preserving any local-only bets
+    // Rebuild sportsBets fully from Supabase, preserving any local-only bets
     // (bets placed in this session that haven't yet appeared in the snapshot)
     const fbCodes=new Set(myBets.map(b=>b.betCode).filter(Boolean));
 
-    // Keep local-only bets that are NOT yet in Firestore (newly placed, mid-session)
+    // Keep local-only bets that are NOT yet in Supabase (newly placed, mid-session)
     const localOnly=sportsBets.filter(lb=>lb.betCode&&!fbCodes.has(lb.betCode)&&!lb.isFb);
 
-    // Build the full Firestore-sourced list
+    // Build the full Supabase-sourced list
     const fbNormalized=myBets.map(fb=>({
       ...fb,
       id:fb.betCode||fb.id,
@@ -1293,7 +1305,7 @@ function startMyFootBetsListener(){
       date:new Date(fb.placedAt||Date.now()).toLocaleDateString('en-KE',{day:'2-digit',month:'short'})+', '+new Date(fb.placedAt||Date.now()).toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'})
     }));
 
-    // Merge: Firestore bets first (authoritative), then local-only session bets
+    // Merge: Supabase bets first (authoritative), then local-only session bets
     sportsBets.length=0;
     fbNormalized.forEach(b=>sportsBets.push(b));
     localOnly.forEach(b=>sportsBets.push(b));
@@ -1723,7 +1735,7 @@ window.openFbGameMarkets=function(gameId){
 
   let p4 = '';
 
-  // Full Time Correct Scores from Firestore
+  // Full Time Correct Scores from Supabase
   const ftScores = game.correctScores || [];
   if (ftScores.length) {
     p4 += sectionLabel('🎯 Correct Score — Full Time');
@@ -1767,7 +1779,7 @@ window.openFbGameMarkets=function(gameId){
   // ── PANEL 5: Multigoals + First To Score + HT 1X2 ─────────
   let p5 = '';
 
-  // Multigoals from Firestore
+  // Multigoals from Supabase
   const mgArr = game.multigoals || [];
   if (mgArr.length) {
     p5 += sectionLabel('🎲 Multigoals (Total Goals Range)');
@@ -1936,23 +1948,23 @@ window.placeSportsBet=async function(){
   const betCode=generateBetCode();
   const betId='SB'+Date.now();
   const expiresAt=Date.now()+(30*24*60*60*1000); // 30 days
-  // Check if any selection is from a real Firebase game (id starts with 'fb_')
+  // Check if any selection is from a real Supabase game (id starts with 'fb_')
   const fbSelections=betslipSelections.filter(s=>s.gameId&&s.gameId.startsWith('fb_'));
   const hasRealGame=fbSelections.length>0;
   const gameId=hasRealGame?fbSelections[0].gameId.replace('fb_',''):null;
   // Build picks with full game info for betslip sharing
-  const picksForFirestore=betslipSelections.map(s=>({
+  const picksForSupabase=betslipSelections.map(s=>({
     market:s.market,pick:s.pick,label:s.label,odds:s.odds,
     gameName:s.gameName,gameId:s.gameId||null
   }));
   try{
-    // Always save to Firestore sportsBets with betCode
+    // Always save to Supabase sportsBets with betCode
     await setDoc(doc(db,'sportsBets',betCode.replace('#','')),{
       betCode,
       playerId:USER.uid,
       playerName:userData.name||userData.displayName||userData.phone||USER.uid,
       gameId:gameId||null,
-      picks:picksForFirestore,
+      picks:picksForSupabase,
       stake,totalOdds:parseFloat(totalOdds.toFixed(2)),potential:potWin,
       status:'pending',placedAt:Date.now(),createdAt:serverTimestamp(),
       expiresAt,
@@ -1965,7 +1977,7 @@ window.placeSportsBet=async function(){
         playerId:USER.uid,
         playerName:userData.name||userData.displayName||userData.phone||USER.uid,
         gameId,
-        picks:picksForFirestore,
+        picks:picksForSupabase,
         stake,totalOdds:parseFloat(totalOdds.toFixed(2)),potential:potWin,
         status:'pending',placedAt:Date.now(),createdAt:serverTimestamp(),
         expiresAt
@@ -1974,7 +1986,7 @@ window.placeSportsBet=async function(){
     await updateDoc(doc(db,'users',USER.uid),{balance:balance-stake,'stats.sports_staked':increment(stake)});
   }catch(e){setPlaceBtn('');showToast('Error saving bet: '+e.message,'red');return;}
   // Local tracking + balance deduct
-  sportsBets.unshift({id:betCode,betCode,picks:picksForFirestore,selections:[...betslipSelections],stake,totalOdds:parseFloat(totalOdds.toFixed(2)),potWin,status:'pending',date:dateStr,isFb:hasRealGame});
+  sportsBets.unshift({id:betCode,betCode,picks:picksForSupabase,selections:[...betslipSelections],stake,totalOdds:parseFloat(totalOdds.toFixed(2)),potWin,status:'pending',date:dateStr,isFb:hasRealGame});
   balance-=stake;updateBalDisplay();
   betslipSelections=[];updateBetslipBadge();renderBetslip();renderGames();
   // Show bet code in a toast + modal
@@ -2013,10 +2025,10 @@ window.copyBetCode=function(){
 };
 
 // ── BET CARD HTML HELPER ──
-function buildBetCardHTML(b,isFirestore){
+function buildBetCardHTML(b,isSupabase){
   const code=b.betCode||b.id||'—';
-  // Always prefer 'picks' (Firestore field) over 'selections' (legacy local field)
-  // This handles bets that were rebuilt from Firestore after a page refresh (they have picks, not selections)
+  // Always prefer 'picks' (Supabase field) over 'selections' (legacy local field)
+  // This handles bets that were rebuilt from Supabase after a page refresh (they have picks, not selections)
   const picks=b.picks||b.selections||[];
 
   // ── Per-pick outcome logic ─────────────────────────────────────────────
@@ -2267,7 +2279,7 @@ function _betPassesFilters(b){
 
 // ── MY BETS ──
 function renderMyBets(){
-  // Combine local + Firestore bets, dedupe, filter, sort newest first
+  // Combine local + Supabase bets, dedupe, filter, sort newest first
   const allLocal=[...sportsBets];
   const allFb=fbMyFootBets.filter(b=>!sportsBets.some(lb=>lb.isFb&&lb.betCode&&lb.betCode===b.betCode));
   const combined=[
@@ -2306,7 +2318,7 @@ window.searchBetslip=async function(){
   resultEl.innerHTML='<div style="color:rgba(255,255,255,0.4);font-size:12px;padding:8px 0;display:flex;align-items:center;gap:6px;"><div class="spinner" style="width:14px;height:14px;border-width:2px;"></div> Searching…</div>';
   try{
     const snap=await getDoc(doc(db,'sportsBets',rawCode));
-    if(!snap.exists()){resultEl.innerHTML='<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:12px;padding:14px;color:#f87171;font-size:13px;font-weight:700;text-align:center;">❌ Betslip not found.<br><span style="font-size:11px;font-weight:400;color:rgba(255,255,255,0.3);">Check the code and try again.</span></div>';return;}
+    if(!snap.exists){resultEl.innerHTML='<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:12px;padding:14px;color:#f87171;font-size:13px;font-weight:700;text-align:center;">❌ Betslip not found.<br><span style="font-size:11px;font-weight:400;color:rgba(255,255,255,0.3);">Check the code and try again.</span></div>';return;}
     const b=snap.data();
     if(b.expiresAt&&Date.now()>b.expiresAt){resultEl.innerHTML='<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:12px;padding:14px;color:#f87171;font-size:13px;font-weight:700;text-align:center;">⏰ This betslip has expired (30 days)</div>';return;}
     const code='#'+rawCode;
@@ -2385,7 +2397,7 @@ window.searchBetslip=async function(){
 window.loadBetslipFromCode=async function(rawCode,isRebook){
   try{
     const snap=await getDoc(doc(db,'sportsBets',rawCode));
-    if(!snap.exists()){showToast('Betslip not found','red');return;}
+    if(!snap.exists){showToast('Betslip not found','red');return;}
     const b=snap.data();
     if(b.expiresAt&&Date.now()>b.expiresAt){showToast('This betslip has expired','red');return;}
     const picks=b.picks||[];
@@ -2486,15 +2498,15 @@ async function ensureReferralCode(){
   // Already have a code — just make sure it's registered in the public lookup
   if(userData.referralCode){
     try{const reg=await getDoc(doc(db,'referralCodes',userData.referralCode));
-        if(!reg.exists())await setDoc(doc(db,'referralCodes',userData.referralCode),{uid:USER.uid,name:userData.name||'',createdAt:serverTimestamp()});}catch(e){}
+        if(!reg.exists)await setDoc(doc(db,'referralCodes',userData.referralCode),{uid:USER.uid,name:userData.name||'',createdAt:serverTimestamp()});}catch(e){}
     return userData.referralCode;
   }
-  // Generate a code that has NEVER been used before (checked in Firestore)
+  // Generate a code that has NEVER been used before (checked in Supabase)
   const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code=null;
   for(let attempt=0;attempt<25;attempt++){
     let s='';for(let i=0;i<6;i++)s+=chars[Math.floor(Math.random()*chars.length)];
-    try{const ex=await getDoc(doc(db,'referralCodes',s));if(!ex.exists()){code=s;break;}}
+    try{const ex=await getDoc(doc(db,'referralCodes',s));if(!ex.exists){code=s;break;}}
     catch(e){code=s;break;}
   }
   if(!code){for(let i=0;i<9;i++)code+=chars[Math.floor(Math.random()*chars.length)];}
@@ -2513,9 +2525,9 @@ async function ensureReferralRecord(){
     const code=(userData&&userData.referredBy||'').toString().trim().toUpperCase();
     if(!code||!USER)return;
     const ref=doc(db,'referrals',USER.uid);
-    try{const ex=await getDoc(ref);if(ex.exists())return;}catch(e){/* missing doc can read as denied — fall through and try to create */}
+    try{const ex=await getDoc(ref);if(ex.exists)return;}catch(e){/* missing doc can read as denied — fall through and try to create */}
     const reg=await getDoc(doc(db,'referralCodes',code));
-    if(!reg.exists())return;
+    if(!reg.exists)return;
     const referrerUid=reg.data().uid;
     if(!referrerUid||referrerUid===USER.uid)return;
     await setDoc(ref,{referrerUid,referrerCode:code,referredUid:USER.uid,referredName:userData.name||'',referredPhone:userData.phone||'',bonus:storeConfig.refereeBonus||0,status:'pending',createdAt:serverTimestamp()});
@@ -2550,12 +2562,12 @@ function renderReferralStats(){
 }
 
 // Atomically claim one referral: the transaction re-reads creditedAt inside
-// Firestore, so even overlapping runs can only ever credit ONCE.
+// Supabase, so even overlapping runs can only ever credit ONCE.
 async function claimReferralOnce(refId){
   try{
     await runTransaction(db,async tx=>{
       const rec=await tx.get(doc(db,'referrals',refId));
-      if(!rec.exists()||rec.data().creditedAt)return;
+      if(!rec.exists||rec.data().creditedAt)return;
       const u=await tx.get(doc(db,'users',USER.uid));
       const d=u.exists?(u.data()||{}):{};
       const bonus=storeConfig.referrerBonus;
@@ -2608,7 +2620,7 @@ window.shareReferralLink=async function(){
 };
 
 // ══════════════════════════════════════════════
-// SUPPORT CHAT — Firestore supportChats/{uid} + /messages
+// SUPPORT CHAT — Supabase supportChats/{uid} + /messages
 // ══════════════════════════════════════════════
 let _unsubSupMsgs=null,_unsubSupChat=null,_supOpen=false,_supSending=false;
 function _supBadge(n){const b=document.getElementById('supportBadge');if(b)b.style.display=n>0?'inline-block':'none';}
@@ -2618,7 +2630,7 @@ function startSupportListener(){
     const ref=doc(db,'supportChats',USER.uid);
     let first=true,prev=0;
     _unsubSupChat=onSnapshot(ref,snap=>{
-      const n=snap.exists()?(Number(snap.data().unreadUser)||0):0;
+      const n=snap.exists?(Number(snap.data().unreadUser)||0):0;
       if(_supOpen){
         if(n>0)updateDoc(ref,{unreadUser:0}).catch(()=>{});
         _supBadge(0);
@@ -2684,7 +2696,7 @@ window.sendSupportMsg=async function(){
 // ── STORE CONFIG ──
 async function loadStoreConfig(){
   startCryptoConfigListener();
-  try{if(unsubStore)unsubStore();unsubStore=onSnapshot(doc(db,'siteConfig','storeSettings'),snap=>{if(!snap.exists())return;const d=snap.data();storeConfig={depositsEnabled:d.depositsEnabled!==false,minDeposit:d.minDeposit??100,maxDeposit:d.maxDeposit??100000,withdrawalsEnabled:d.withdrawalsEnabled!==false,minWithdrawal:d.minWithdrawal??200,maxWithdrawal:d.maxWithdrawal??50000,withdrawLockAmount:d.withdrawLockAmount??500,minBet:d.minBet??50,referrerBonus:(d.referralBonus&&typeof d.referralBonus.referrer==='number')?d.referralBonus.referrer:20,refereeBonus:(d.referralBonus&&typeof d.referralBonus.referee==='number')?d.referralBonus.referee:20};const L=d.luckySpin||{};luckySpinConfig={enabled:L.enabled!==false,stakeOptions:Array.isArray(L.stakeOptions)&&L.stakeOptions.length?L.stakeOptions:[50,100,200,500],baseStake:typeof L.baseStake==='number'&&L.baseStake>0?L.baseStake:50,segments:Array.isArray(L.segments)&&L.segments.length?L.segments:[0,10,20,50,100,200,500,1000,1500],winRate:typeof L.winRate==='number'?L.winRate:0.25,bigWinRate:typeof L.bigWinRate==='number'?L.bigWinRate:0.05,bigWinThreshold:typeof L.bigWinThreshold==='number'?L.bigWinThreshold:500,newUserWinRate:typeof L.newUserWinRate==='number'?L.newUserWinRate:0.45,newUserSpins:typeof L.newUserSpins==='number'?L.newUserSpins:3,newUserMaxPrize:typeof L.newUserMaxPrize==='number'?L.newUserMaxPrize:100};renderLuckySpin();_applyStoreConfigToUI();});}catch(e){console.warn(e.message);}
+  try{if(unsubStore)unsubStore();unsubStore=onSnapshot(doc(db,'siteConfig','storeSettings'),snap=>{if(!snap.exists)return;const d=snap.data();storeConfig={depositsEnabled:d.depositsEnabled!==false,minDeposit:d.minDeposit??100,maxDeposit:d.maxDeposit??100000,withdrawalsEnabled:d.withdrawalsEnabled!==false,minWithdrawal:d.minWithdrawal??200,maxWithdrawal:d.maxWithdrawal??50000,withdrawLockAmount:d.withdrawLockAmount??500,minBet:d.minBet??50,referrerBonus:(d.referralBonus&&typeof d.referralBonus.referrer==='number')?d.referralBonus.referrer:20,refereeBonus:(d.referralBonus&&typeof d.referralBonus.referee==='number')?d.referralBonus.referee:20};const L=d.luckySpin||{};luckySpinConfig={enabled:L.enabled!==false,stakeOptions:Array.isArray(L.stakeOptions)&&L.stakeOptions.length?L.stakeOptions:[50,100,200,500],baseStake:typeof L.baseStake==='number'&&L.baseStake>0?L.baseStake:50,segments:Array.isArray(L.segments)&&L.segments.length?L.segments:[0,10,20,50,100,200,500,1000,1500],winRate:typeof L.winRate==='number'?L.winRate:0.25,bigWinRate:typeof L.bigWinRate==='number'?L.bigWinRate:0.05,bigWinThreshold:typeof L.bigWinThreshold==='number'?L.bigWinThreshold:500,newUserWinRate:typeof L.newUserWinRate==='number'?L.newUserWinRate:0.45,newUserSpins:typeof L.newUserSpins==='number'?L.newUserSpins:3,newUserMaxPrize:typeof L.newUserMaxPrize==='number'?L.newUserMaxPrize:100};renderLuckySpin();_applyStoreConfigToUI();});}catch(e){console.warn(e.message);}
 }
 function _applyReferralConfigToUI(){
   const sub=document.getElementById('refHeroSub');
@@ -2708,14 +2720,14 @@ function _applyStoreConfigToUI(){
 }
 
 // ── CRASH QUEUE ──
-// aviator.html is now self-scheduling: it publishes the next round to Firestore
+// aviator.html is now self-scheduling: it publishes the next round to Supabase
 // after each round ends — no admin dashboard needed.
 let unsubQueue=null,activeRoundId='';
 let bettingTimer=null,crashTimer=null;
 
 // ── ROUND SELF-SCHEDULER ──────────────────────────────────────────────────
 // publishNextRound() is called ONLY from two places:
-//   1. ensureRoundRunning() on first login (if no fresh round in Firestore)
+//   1. ensureRoundRunning() on first login (if no fresh round in Supabase)
 //   2. endRoundLocally() after the 2.2s crash hold
 // The onSnapshot drives everything else — no other code calls publish.
 
@@ -2762,7 +2774,7 @@ async function ensureRoundRunning(){
   if(!USER||!db)return;
   try{
     const snap=await getDoc(doc(db,'gameRounds','queue'));
-    if(!snap.exists()){
+    if(!snap.exists){
       await publishNextRound();
       return;
     }
@@ -2892,11 +2904,11 @@ onAuthStateChanged(auth,async user=>{
 
 async function loadUserData(){
   const ref=doc(db,'users',USER.uid);const snap=await getDoc(ref);
-  if(snap.exists()){userData=snap.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}
-  else{const p=sessionStorage.getItem('pendingProfile');if(p){try{const d=JSON.parse(p);if(d.uid===USER.uid){await USER.getIdToken(true);await setDoc(ref,{name:d.name||'',email:d.email||USER.email||'',phone:d.phone||'',uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});sessionStorage.removeItem('pendingProfile');const fs=await getDoc(ref);if(fs.exists()){userData=fs.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}}}catch(e){console.error(e.message);}}else{try{await USER.getIdToken(true);const el=(USER.email||'').split('@')[0];const savedName=sessionStorage.getItem('newUserName')||'';sessionStorage.removeItem('newUserName');await setDoc(ref,{name:savedName||USER.displayName||el,email:USER.email||'',phone:el,uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});}catch(e){console.error(e.message);}}}
+  if(snap.exists){userData=snap.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}
+  else{const p=sessionStorage.getItem('pendingProfile');if(p){try{const d=JSON.parse(p);if(d.uid===USER.uid){await USER.getIdToken(true);await setDoc(ref,{name:d.name||'',email:d.email||USER.email||'',phone:d.phone||'',uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});sessionStorage.removeItem('pendingProfile');const fs=await getDoc(ref);if(fs.exists){userData=fs.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}}}catch(e){console.error(e.message);}}else{try{await USER.getIdToken(true);const el=(USER.email||'').split('@')[0];const savedName=sessionStorage.getItem('newUserName')||'';sessionStorage.removeItem('newUserName');await setDoc(ref,{name:savedName||USER.displayName||el,email:USER.email||'',phone:el,uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});}catch(e){console.error(e.message);}}}
   if(unsubUser)unsubUser();
   applyAccountCurrency();
-  unsubUser=onSnapshot(ref,snap=>{if(!snap.exists())return;const _pv=(userData&&userData.cryptoVerification&&userData.cryptoVerification.status)||'none';const d=snap.data();userData=d;balance=d.balance||0;applyAccountCurrency();updateBalDisplay();const _nv=(d.cryptoVerification&&d.cryptoVerification.status)||'none';try{if(document.getElementById('cryptoSetupScreen')&&document.getElementById('cryptoSetupScreen').classList.contains('open'))renderCryptoSetup();if(document.getElementById('withdrawScreen')&&document.getElementById('withdrawScreen').classList.contains('open'))updateCryptoNote();}catch(e){}if(_pv==='pending'&&_nv==='verified'){showToast('✅ Crypto verification approved! You can now withdraw.','emerald');}});
+  unsubUser=onSnapshot(ref,snap=>{if(!snap.exists)return;const _pv=(userData&&userData.cryptoVerification&&userData.cryptoVerification.status)||'none';const d=snap.data();userData=d;balance=d.balance||0;applyAccountCurrency();updateBalDisplay();const _nv=(d.cryptoVerification&&d.cryptoVerification.status)||'none';try{if(document.getElementById('cryptoSetupScreen')&&document.getElementById('cryptoSetupScreen').classList.contains('open'))renderCryptoSetup();if(document.getElementById('withdrawScreen')&&document.getElementById('withdrawScreen').classList.contains('open'))updateCryptoNote();}catch(e){}if(_pv==='pending'&&_nv==='verified'){showToast('✅ Crypto verification approved! You can now withdraw.','emerald');}});
 }
 async function saveUserField(f){await updateDoc(doc(db,'users',USER.uid),f);}
 
@@ -3087,7 +3099,7 @@ function updateBalDisplay(){
 let _roundState='idle'; // 'idle'|'betting'|'playing'|'crashed'
 let _stateSince=Date.now();      // when the current state began (used by the watchdog)
 let _seenRounds=[];              // roundIds already played — stops rolled-back / old documents replaying
-let _latestQueueId='';           // newest roundId seen in Firestore
+let _latestQueueId='';           // newest roundId seen in Supabase
 let _pendingCrash=2.0;           // crash point of the round that is about to start
 let _wdTimer=null,_wdBound=false;
 function _setState(st){_roundState=st;_stateSince=Date.now();}
@@ -3098,7 +3110,7 @@ function startQueueListener(){
   startRoundWatchdog();
   unsubQueue=onSnapshot(doc(db,'gameRounds','queue'),snap=>{
     // No document at all: ensureRoundRunning() creates it (watchdog covers failures)
-    if(!snap.exists()) return;
+    if(!snap.exists) return;
 
     const d=snap.data();
     const rid=d.roundId||'';
@@ -3107,7 +3119,7 @@ function startQueueListener(){
     const cv=(isFinite(cvRaw)&&cvRaw>=1.01)?cvRaw:2.0;
     _latestQueueId=rid;
 
-    // Crash point edited in Firebase while we are still in the betting window → use the new value
+    // Crash point edited in Supabase while we are still in the betting window → use the new value
     if(rid===activeRoundId){
       if(_roundState==='betting'&&cv!==_pendingCrash){
         _pendingCrash=cv;
@@ -3124,7 +3136,7 @@ function startQueueListener(){
   });
 }
 
-// Starts the betting window of a round. Used for Firestore rounds AND for the local fallback.
+// Starts the betting window of a round. Used for Supabase rounds AND for the local fallback.
 function beginRound(rid,cv,bms){
   activeRoundId=rid;
   _seenRounds.push(rid);if(_seenRounds.length>60)_seenRounds.shift();
@@ -3157,9 +3169,9 @@ function beginRound(rid,cv,bms){
   },remaining);
 }
 
-// If Firestore gives us nothing (offline, blocked, slow) keep the game going locally.
+// If Supabase gives us nothing (offline, blocked, slow) keep the game going locally.
 function startLocalRound(){
-  console.warn('[aviator] no new round from Firestore — continuing locally');
+  console.warn('[aviator] no new round from Supabase — continuing locally');
   beginRound('local_'+Date.now()+'_'+Math.floor(Math.random()*99999),generateCrashAt(),0);
 }
 
@@ -3178,7 +3190,7 @@ function roundWatchdog(){
   }else if(_roundState==='betting'){
     if(inState>11000) startRoundLocally(_pendingCrash,Date.now());     // betting timer was lost
   }else if(_roundState==='idle'){
-    if(inState>9000) startLocalRound();                                // nothing arrived from Firestore
+    if(inState>9000) startLocalRound();                                // nothing arrived from Supabase
   }else if(_roundState==='crashed'){
     if(inState>14000){_setState('idle');startLocalRound();}            // crash hold / publish got stuck
   }
@@ -3242,13 +3254,47 @@ async function addTransaction(tx){
   const now=new Date();tx.time=now.toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'})+' '+now.toLocaleDateString('en-KE',{day:'2-digit',month:'short'});tx.uid=USER.uid;
   await updateDoc(doc(db,'users',USER.uid),{transactions:arrayUnion(tx)});
 }
-window.doLogout=async function(){if(unsubUser)unsubUser();if(_unsubSupChat)_unsubSupChat();if(_unsubSupMsgs)_unsubSupMsgs();if(unsubCrypto)unsubCrypto();if(unsubStore)unsubStore();try{sessionStorage.removeItem('scAdsShown_'+USER.uid);}catch(e){}await signOut(auth);window.location.replace('index.html');};
+window.doLogout=async function(){
+  const stop=f=>{try{if(typeof f==='function')f();}catch(e){console.warn('unsubscribe failed',e);}};
+  stop(unsubUser);stop(_unsubSupChat);stop(_unsubSupMsgs);stop(unsubCrypto);stop(unsubStore);stop(unsubReferrals);stop(unsubQueue);stop(_unsubAds);
+  unsubUser=_unsubSupChat=_unsubSupMsgs=unsubCrypto=unsubStore=unsubReferrals=unsubQueue=_unsubAds=null;
+  if(_lifecycleTimer){clearInterval(_lifecycleTimer);_lifecycleTimer=null;}
+  try{if(USER)sessionStorage.removeItem('scAdsShown_'+USER.uid);}catch(e){}
+  try{await signOut(auth);}catch(e){console.warn('signOut failed',e);}
+  window.location.replace('index.html');
+};
+
+window.openChangePassword=function(){
+  ['cpOld','cpNew','cpNew2'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  const er=document.getElementById('cpErr');if(er)er.style.display='none';
+  document.getElementById('cpOverlay').style.display='flex';
+};
+window.closeChangePassword=function(){document.getElementById('cpOverlay').style.display='none';};
+window.submitChangePassword=async function(){
+  const o=document.getElementById('cpOld').value,n=document.getElementById('cpNew').value,n2=document.getElementById('cpNew2').value;
+  const er=document.getElementById('cpErr'),btn=document.getElementById('cpBtn');
+  const fail=m=>{er.textContent=m;er.style.display='block';};
+  er.style.display='none';
+  if(!o||!n||!n2)return fail('Fill in all fields.');
+  if(n.length<4)return fail('New password must be at least 4 characters.');
+  if(n!==n2)return fail('New passwords do not match.');
+  if(n===o)return fail('New password must be different from the current one.');
+  btn.disabled=true;btn.textContent='Updating…';
+  try{
+    await updatePassword(auth,o,n);
+    closeChangePassword();
+    showToast('Password changed successfully','emerald');
+  }catch(e){
+    fail(e&&e.code==='auth/wrong-password'?'Current password is incorrect.':((e&&e.message)||'Could not change password.'));
+  }
+  btn.disabled=false;btn.textContent='UPDATE PASSWORD';
+};
 
 // ══════════════════════════════════════════════
 // DEPOSIT WIZARD — Country → Method → Payment
 // ══════════════════════════════════════════════
 // ── CRYPTO DEPOSIT WALLET — managed from Admin → Crypto & Payouts ──
-// Stored in Firestore siteConfig/cryptoSettings and applied live. These defaults are only a
+// Stored in Supabase siteConfig/cryptoSettings and applied live. These defaults are only a
 // fallback used until (or if) the admin config can't be loaded.
 const CRYPTO_DEFAULT = {name:'Binance', network:'TRC-20', coin:'USDT', address:'TLsV52sRDL79HXGGm9yzwKibb6BerEtrU2', minDeposit:5};
 let CRYPTO_CFG = Object.assign({}, CRYPTO_DEFAULT);
@@ -3285,7 +3331,7 @@ function startCryptoConfigListener(){
   try{
     if(unsubCrypto) unsubCrypto();
     unsubCrypto=onSnapshot(doc(db,'siteConfig','cryptoSettings'),snap=>{
-      if(!snap.exists()) return;
+      if(!snap.exists) return;
       const d=snap.data()||{};
       const s=v=>(typeof v==='string'?v.trim():'');
       CRYPTO_CFG={
@@ -3454,11 +3500,13 @@ function renderDepPhoneSelector(prefer){
   depPhoneChanged();
 }
 
+window.depPhoneChanged=depPhoneChanged;
 function depPhoneChanged(){
   const sel=document.getElementById('depPhoneSelect'); if(!sel) return;
   const hint=document.getElementById('depPhoneHint'); if(hint) hint.textContent='Type a new M-Pesa number and tap SAVE — it will be remembered for next time.';
 }
 
+window.depPhoneNewInput=depPhoneNewInput;
 function depPhoneNewInput(){
   const inp=document.getElementById('depPhoneNew'),btn=document.getElementById('depPhoneSaveBtn');
   if(!inp||!btn)return;
@@ -3894,7 +3942,7 @@ window.copyCryptoDeposit=function(){
 // ── WALLET ──
 window.openWallet=async function(){
   document.getElementById('walletScreen').classList.add('open');document.getElementById('walletBal').textContent=curNum(balance);
-  const snap=await getDoc(doc(db,'users',USER.uid));if(!snap.exists())return;
+  const snap=await getDoc(doc(db,'users',USER.uid));if(!snap.exists)return;
   const d=snap.data(),s=d.stats||{};
   document.getElementById('statDeposited').textContent=curNum(s.deposited||0);document.getElementById('statWithdrawn').textContent=curNum(s.withdrawn||0);document.getElementById('statWonTotal').textContent=curNum(Math.max(0,s.won||0));document.getElementById('statRounds').textContent=(s.rounds||0).toLocaleString();
   renderTxList(d.transactions||[]);
@@ -4194,7 +4242,7 @@ window.runAI=async function(force){
   try{
     let crashV=null;
     let roundId=String(activeRoundId||'');
-    // Real next/upcoming round from Firestore-synced state (onSnapshot)
+    // Real next/upcoming round from Supabase-synced state (onSnapshot)
     if(typeof _pendingCrash==='number' && _pendingCrash>1 && (_roundState==='betting' || _roundState==='idle' || _roundState==='crashed')){
       crashV=_pendingCrash;
     } else if(typeof activeCrash==='number' && activeCrash>1 && (_roundState==='playing' || _roundState==='betting')){
@@ -4207,7 +4255,7 @@ window.runAI=async function(force){
           getDoc(doc(db,'gameRounds','queue')),
           new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),1500))
         ]);
-        const d=snap && snap.exists ? (snap.exists()?snap.data():null) : null;
+        const d=snap && snap.exists ? (snap.exists?snap.data():null) : null;
         if(d && typeof d.crashValue==='number' && d.crashValue>1){
           crashV=Number(d.crashValue);
           roundId=String(d.roundId||roundId||'');
@@ -4522,7 +4570,7 @@ window.addEventListener('resize',resizeCvs);
 // ══════════════════════════════════════════════
 // PRODUCT ADS (once per login / signup)
 // ══════════════════════════════════════════════
-// Ads are managed in Admin → Ads & Popups (Firestore siteConfig/ads). These defaults are only
+// Ads are managed in Admin → Ads & Popups (Supabase siteConfig/ads). These defaults are only
 // used when the admin hasn't saved an ads list yet.
 const AD_DEFAULTS=[
   {id:'lucky',  enabled:true,icon:'🎰',title:'Play Lucky Spin!',desc:'Spin the wheel and win up to huge prizes — boosted rewards every stake!',btn:'🎰 Play Lucky Spin',action:'lucky',  url:'',delaySec:3, freq:'login'},
@@ -4535,14 +4583,14 @@ function _adMarkSeen(ad){try{localStorage.setItem(_adSeenKey(ad),'1');}catch(e){
 async function loadAdsConfig(){
   try{
     const s=await getDoc(doc(db,'siteConfig','ads'));
-    if(s.exists()&&Array.isArray(s.data().ads))return s.data().ads;
+    if(s.exists&&Array.isArray(s.data().ads))return s.data().ads;
   }catch(e){console.warn('ads config',e);}
   return AD_DEFAULTS;
 }
 async function scheduleSessionAds(){
   const ads=await loadAdsConfig();
   // Keep a live copy so toggling/editing an ad in admin applies even to players already logged in
-  try{if(_unsubAds)_unsubAds();_unsubAds=onSnapshot(doc(db,'siteConfig','ads'),s=>{if(s.exists()&&Array.isArray(s.data().ads))_adsLive=s.data().ads;},()=>{});}catch(e){}
+  try{if(_unsubAds)_unsubAds();_unsubAds=onSnapshot(doc(db,'siteConfig','ads'),s=>{if(s.exists&&Array.isArray(s.data().ads))_adsLive=s.data().ads;},()=>{});}catch(e){}
   ads.forEach(ad=>{
     if(!ad||ad.enabled===false||!ad.title)return;
     if(ad.action==='lucky'&&!luckySpinConfig.enabled)return;

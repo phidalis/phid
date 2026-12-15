@@ -155,11 +155,11 @@
     .crash-value {
       font-size: 52px; font-weight: 800; line-height: 1; font-family: 'JetBrains Mono', monospace;
       background: linear-gradient(135deg, #a020f0, #f97316);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
-    .crash-value.low  { background: linear-gradient(135deg, #ef4444, #f97316); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .crash-value.high { background: linear-gradient(135deg, #10b981, #34d399); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .crash-value.mega { background: linear-gradient(135deg, #f59e0b, #fcd34d); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .crash-value.low  { background: linear-gradient(135deg, #ef4444, #f97316); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .crash-value.high { background: linear-gradient(135deg, #10b981, #34d399); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .crash-value.mega { background: linear-gradient(135deg, #f59e0b, #fcd34d); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 
     .crash-nav { display: flex; gap: 10px; margin-top: 16px; }
     .nav-btn {
@@ -570,6 +570,19 @@
       .sup-wrap.thread-open .sup-thread { display:flex; }
       .sup-back { display:inline-flex; }
     }
+  
+    /* ── Backup & Restore ── */
+    .bk-row { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid rgba(255,255,255,0.08); border-radius:12px; background:rgba(255,255,255,0.03); cursor:pointer; margin-bottom:8px; }
+    .bk-row:hover { border-color: rgba(160,32,240,0.4); }
+    .bk-row input[type=checkbox] { width:18px; height:18px; margin-top:2px; accent-color:#a020f0; flex-shrink:0; }
+    .bk-name { font-size:13px; font-weight:700; }
+    .bk-key { font-family:'JetBrains Mono',monospace; font-size:10px; color:var(--text-dim); margin-left:6px; font-weight:500; }
+    .bk-desc { font-size:11px; color:var(--text-dim); margin-top:2px; line-height:1.4; }
+    .bk-count { margin-left:auto; font-size:11px; font-weight:700; color:#c084fc; white-space:nowrap; padding-left:8px; }
+    .bk-presets { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0; }
+    .bk-sep { height:1px; background:rgba(255,255,255,0.08); margin:22px 0 18px; }
+    .bk-mode { display:flex; gap:8px; align-items:flex-start; padding:10px 12px; border:1px solid rgba(255,255,255,0.08); border-radius:12px; margin-bottom:8px; cursor:pointer; font-size:12px; }
+    .bk-mode input { margin-top:2px; accent-color:#a020f0; }
   </style>
 </head>
 <body>
@@ -976,7 +989,7 @@
         <button onclick="closeModal('gameMarketsModal')" style="flex:1;padding:13px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:12px;color:white;font-size:13px;font-weight:700;cursor:pointer;">&#x2715; Close</button>
         <button onclick="closeModal('gameMarketsModal')" style="flex:2;padding:13px;background:linear-gradient(135deg,#a020f0,#7c3aed);border:none;border-radius:12px;color:white;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(160,32,240,0.4);">&#x279C; Continue to Next Game</button>
       </div>
-      <div style="text-align:center;margin-top:10px;font-size:10px;color:rgba(255,255,255,0.2);">Odds shown are current. Edit via Create Game form or Firestore.</div>
+      <div style="text-align:center;margin-top:10px;font-size:10px;color:rgba(255,255,255,0.2);">Odds shown are current. Edit via Create Game form or Supabase.</div>
     </div>
   </div>
 </div>
@@ -1217,7 +1230,7 @@
       </div>
     </div>
     <div class="sidebar-footer">
-      <button class="logout-btn" onclick="doLogout()">🚪 Logout</button>
+      <button class="logout-btn" onclick="doLogout()">🚪 Sign Out</button>
     </div>
   </nav>
 
@@ -1383,7 +1396,8 @@
           </div>
           <div style="font-size:11px;color:var(--text-dim);white-space:nowrap;" id="playerCountLabel">Loading…</div>
         </div>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button onclick="loadPlayers()" style="background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.35);color:#60a5fa;border-radius:10px;padding:9px 16px;font-size:12px;font-weight:700;cursor:pointer;">🔄 Refresh</button>
           <button id="seedRefBtn" onclick="seedReferralCodes()" style="background:rgba(160,32,240,0.12);border:1px solid rgba(160,32,240,0.35);color:#c084fc;border-radius:10px;padding:9px 16px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px;flex-shrink:0;" title="Give every player without a code their unique referral code">🎁 Seed Referral Codes</button>
           <button onclick="zeroAllBalances()" style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#f87171;border-radius:10px;padding:9px 16px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px;flex-shrink:0;" title="Set every player balance to KES 0">⚠️ Zero All Balances</button>
         </div>
@@ -1505,10 +1519,10 @@
 
     <!-- ── STATUS PAGE ── -->
     <div class="page-content" id="page-status">
-      <div class="section-title">Firebase Connection</div>
+      <div class="section-title">Supabase Connection</div>
       <div class="card">
         <div id="fbStatus" class="status-bar off">
-          <div class="spinner"></div> Connecting to Firebase…
+          <div class="spinner"></div> Connecting to Supabase…
         </div>
       </div>
       <div class="section-title">System Info</div>
@@ -1729,6 +1743,56 @@
       </div>
       <div id="storeSettingsStatus" class="status-bar" style="display:none;margin-top:10px;"></div>
 
+
+      <div class="section-title" style="margin-top:26px;">🗄️ Backup &amp; Restore</div>
+      <div class="card">
+        <div class="toggle-sub" style="margin-bottom:4px;">Pick what to include and download it as a JSON file. Use the same file later to restore.</div>
+        <div class="bk-presets">
+          <button class="action-btn edit" onclick="bkPreset('settings')">⚙️ Settings only</button>
+          <button class="action-btn edit" onclick="bkPreset('all')">✅ Everything (no admins)</button>
+          <button class="action-btn edit" onclick="bkPreset('none')">✕ None</button>
+        </div>
+        <div id="bkTableList"></div>
+        <button class="save-btn full" id="bkBackupBtn" onclick="bkBackup()">⬇️ Download Backup (JSON)</button>
+        <div id="bkBackupStatus" class="status-bar" style="display:none;margin-top:10px;"></div>
+        <div style="font-size:10px;color:var(--text-dim);margin-top:10px;line-height:1.5;">
+          Player passwords/logins are stored separately and are <strong>not</strong> included. Keep backup files private — they contain player data.
+        </div>
+
+        <div class="bk-sep"></div>
+
+        <div class="field-label">Restore from a backup file</div>
+        <input type="file" id="bkFile" class="inp" accept=".json,application/json" onchange="bkLoadFile(this)">
+        <div id="bkRestorePanel" style="display:none;margin-top:14px;">
+          <div id="bkFileInfo" style="font-size:12px;color:var(--text-dim);margin-bottom:10px;line-height:1.5;"></div>
+          <div class="field-label">What to restore</div>
+          <div id="bkRestoreList"></div>
+
+          <div class="field-label" style="margin-top:14px;">How to restore</div>
+          <label class="bk-mode"><input type="radio" name="bkMode" value="merge" checked>
+            <div><strong>Add &amp; update (safe)</strong><div class="bk-desc">Rows in the file are added or overwritten. Anything not in the file is kept.</div></div></label>
+          <label class="bk-mode"><input type="radio" name="bkMode" value="replace">
+            <div><strong>Replace tables</strong><div class="bk-desc">Makes each selected table match the file exactly — rows not in the file are deleted.</div></div></label>
+          <label class="bk-mode" style="align-items:center;"><input type="checkbox" id="bkSafety" checked>
+            <div>Download a safety backup of the current data first</div></label>
+
+          <div class="field-label" style="margin-top:12px;">Type RESTORE to confirm</div>
+          <input type="text" class="inp" id="bkConfirm" placeholder="RESTORE" autocomplete="off" style="margin-bottom:10px;">
+          <button class="save-btn full" id="bkRestoreBtn" onclick="bkRestore()" style="background:linear-gradient(135deg,#ef4444,#b91c1c);">♻️ Restore Selected</button>
+        </div>
+        <div id="bkRestoreStatus" class="status-bar" style="display:none;margin-top:10px;white-space:pre-line;"></div>
+      </div>
+
+      <div class="section-title" style="margin-top:26px;">🔑 Seed Default Passwords</div>
+      <div class="card">
+        <div class="toggle-sub" style="margin-bottom:10px;">
+          Sets password <strong>1234</strong> for every restored user who doesn't already have a password set.
+          It never touches someone who already has one — safe to run more than once.
+        </div>
+        <button class="save-btn full" id="seedPwBtn" onclick="seedDefaultPasswords()">🔑 Seed Default Passwords (1234)</button>
+        <div id="seedPwStatus" class="status-bar" style="display:none;margin-top:10px;white-space:pre-line;"></div>
+      </div>
+
     </div><!-- end page-store -->
 
 
@@ -1863,7 +1927,7 @@
         </div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-cancel" onclick="showJsonStep1()">← Back</button>
-          <button class="btn btn-save" id="jsonUploadAllBtn" onclick="uploadAllJsonGames()" style="background:linear-gradient(135deg,#059669,#047857);">⬆️ Upload All to Firestore</button>
+          <button class="btn btn-save" id="jsonUploadAllBtn" onclick="uploadAllJsonGames()" style="background:linear-gradient(135deg,#059669,#047857);">⬆️ Upload All to Supabase</button>
         </div>
       </div>
 
@@ -1917,26 +1981,14 @@
 <script type="module">
 'use strict';
 
-const FIREBASE_CONFIG = {
-  apiKey:            "AIzaSyBfGx3mLuZ85b_JkRUJXwloLJXNT3uyn7M",
-  authDomain:        "aviator-23914.firebaseapp.com",
-  projectId:         "aviator-23914",
-  storageBucket:     "aviator-23914.firebasestorage.app",
-  messagingSenderId: "139941060687",
-  appId:             "1:139941060687:web:c20f9bafa9d8d3aacf4a3a"
-};
+import { initializeApp, getAuth, signOut, onAuthStateChanged,
+  getDb, doc, getDoc, setDoc, deleteDoc, updateDoc, onSnapshot,
+  collection, getDocs, addDoc, query, where, orderBy, serverTimestamp, writeBatch,
+  increment, arrayUnion, supabase } from './supabase-compat.js';
 
-import { initializeApp }   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, signOut, onAuthStateChanged }
-  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, updateDoc, onSnapshot,
-         collection, getDocs, addDoc, query, where, orderBy, serverTimestamp, writeBatch,
-         increment, arrayUnion }
-  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-
-const fbApp = initializeApp(FIREBASE_CONFIG);
-const auth  = getAuth(fbApp);
-const db    = getFirestore(fbApp);
+const sbApp = initializeApp();
+const auth  = getAuth(sbApp);
+const db    = getDb(sbApp);
 window.db   = db;
 
 let currentAdminUid    = null;
@@ -1954,30 +2006,52 @@ let _autoAdvanceActive = true;   // ON by default — game runs itself
 let _dashRoundStart    = 0;      // when current round went live (ms)
 
 // ── Auth gate ──────────────────────────────────────────────────
+function showLoaderError(msg) {
+  const l = document.getElementById('pageLoader');
+  if (!l || l.classList.contains('gone')) return;
+  l.innerHTML = '<div style="font-size:28px">⚠️</div>' +
+    '<div style="color:#fca5a5;font-size:13px;max-width:320px;text-align:center;line-height:1.5;">' + escHtml(msg) + '</div>' +
+    '<div style="display:flex;gap:8px;margin-top:6px;">' +
+    '<button onclick="location.reload()" style="background:#a020f0;border:none;color:#fff;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;">Retry</button>' +
+    '<button onclick="doLogout()" style="background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.35);color:#f87171;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;">Sign Out</button></div>';
+}
+// If the admin check never answers (network/Supabase down), don't spin forever.
+const _loaderGuard = setTimeout(() => showLoaderError('Could not reach the server. Check your connection and try again.'), 15000);
+
+// ── Auth gate ──────────────────────────────────────────────────
 onAuthStateChanged(auth, async user => {
   if (!user) { window.location.replace('pesa-managers-login.html'); return; }
-  const snap = await getDoc(doc(db, 'admins', user.uid));
-  if (!snap.exists()) { await signOut(auth); window.location.replace('pesa-managers-login.html'); return; }
-  currentAdminUid = user.uid;
-  window.currentAdminUid = currentAdminUid;
-  document.getElementById('pageLoader').classList.add('gone');
-  initDashboard();
+  try {
+    const snap = await getDoc(doc(db, 'admins', user.uid));
+    if (!snap.exists) { await signOut(auth); window.location.replace('pesa-managers-login.html'); return; }
+    currentAdminUid = user.uid;
+    window.currentAdminUid = currentAdminUid;
+    clearTimeout(_loaderGuard);
+    document.getElementById('pageLoader').classList.add('gone');
+    initDashboard();
+  } catch (e) {
+    console.error('Admin check failed', e);
+    clearTimeout(_loaderGuard);
+    showLoaderError('Could not verify admin access: ' + (e && e.message ? e.message : e));
+  }
 });
 
 function initDashboard() {
-  loadLiveSettings();
-  startQueueListener();
-  loadPlayers();
-  startGamesListener();
-  startBetslipsListener();
-  startCategoriesListener();
-  startCryptoListener();
-  startCryptoSettingsListener();
-  startSupportListener();
-  startWithdrawalsListener();
+  // Each starter runs on its own so one failure can't leave the other sections loading forever.
+  const run = (name, fn) => { try { const r = fn(); if (r && r.catch) r.catch(e => console.error('init ' + name, e)); } catch (e) { console.error('init ' + name, e); } };
+  run('liveSettings',    loadLiveSettings);
+  run('queue',           startQueueListener);
+  run('players',         loadPlayers);
+  run('games',           startGamesListener);
+  run('betslips',        startBetslipsListener);
+  run('categories',      startCategoriesListener);
+  run('crypto',          startCryptoListener);
+  run('cryptoSettings',  startCryptoSettingsListener);
+  run('support',         startSupportListener);
+  run('withdrawals',     startWithdrawalsListener);
 }
 
-// ── Firebase Status ─────────────────────────────────────────
+// ── Supabase Status ─────────────────────────────────────────
 function setFbStatus(state, msg) {
   const badge = document.getElementById('fbStatusBadge');
   const bar   = document.getElementById('fbStatus');
@@ -2004,11 +2078,11 @@ function setFbStatus(state, msg) {
 function startQueueListener() {
   if (unsubQueue) unsubQueue();
   unsubQueue = onSnapshot(doc(db, 'gameRounds', 'queue'), snap => {
-    if (!snap.exists()) {
+    if (!snap.exists) {
       setFbStatus('warn', 'No round data yet — click INIT QUEUE to start.');
       return;
     }
-    setFbStatus('ok', 'Connected to Firebase — live sync active');
+    setFbStatus('ok', 'Connected to Supabase — live sync active');
     const prev = queueData;
     queueData = snap.data();
     renderQueue();
@@ -2022,11 +2096,11 @@ function startQueueListener() {
         scheduleAutoAdvance(queueData);
       }
     }
-  }, err => setFbStatus('err', 'Firebase error: ' + err.message));
+  }, err => setFbStatus('err', 'Supabase error: ' + err.message));
 }
 
 // ── Auto-advance scheduler ────────────────────────────────────
-// Called whenever a new roundId is detected in Firestore.
+// Called whenever a new roundId is detected in Supabase.
 // Waits for the full round to complete then publishes the next one.
 function scheduleAutoAdvance(data) {
   if (_autoAdvanceTimer) { clearTimeout(_autoAdvanceTimer); _autoAdvanceTimer = null; }
@@ -2056,7 +2130,7 @@ function scheduleAutoAdvance(data) {
   }, totalWait);
 }
 
-// ── Core publish function — writes the next round to Firestore ──
+// ── Core publish function — writes the next round to Supabase ──
 // This is the ONLY place in the entire codebase that writes a new round.
 async function _publishNext() {
   if (!queueData) return;
@@ -2187,7 +2261,7 @@ window.goPrev = async function() {
 async function loadLiveSettings() {
   try {
     const snap = await getDoc(doc(db, 'siteConfig', 'liveIcon'));
-    if (!snap.exists()) return;
+    if (!snap.exists) return;
     const d = snap.data();
     document.getElementById('iconVisible').checked = d.visible !== false;
     document.getElementById('iconPulse').checked   = d.pulse !== false;
@@ -2248,33 +2322,50 @@ function formatEmail(raw, phone, docId) {
   return user + '@sportybet.site';
 }
 
+function tsMs(v) {
+  if (!v) return 0;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v === 'number') return v;
+  const t = new Date(v).getTime();
+  return isNaN(t) ? 0 : t;
+}
+function numOr0(v) { const n = Number(v); return isFinite(n) ? n : 0; }
+// Safe way to put a value inside an inline onclick="fn(...)" attribute.
+function jsq(v) { return escHtml(JSON.stringify(String(v == null ? '' : v))); }
+
 async function loadPlayers() {
+  const listEl = document.getElementById('playersList');
   try {
-    const snap = await getDocs(query(collection(db, 'users'), orderBy('createdAt', 'desc')));
-    allPlayers = [];
+    const snap = await getDocs(collection(db, 'users'));
+    const arr = [];
     snap.forEach(d => {
-      const data = d.data();
-      allPlayers.push({
+      const data = d.data() || {};
+      arr.push({
         id:         d.id,
         name:       data.name       || '',
         email:      data.email      || '',
-        phone:      data.phone      || data.phoneNumber || '',
-        balance:    data.balance    || 0,
-        deposited:  (data.stats && data.stats.deposited) ? data.stats.deposited : 0,
+        phone:      String(data.phone || data.phoneNumber || ''),
+        balance:    numOr0(data.balance),
+        deposited:  numOr0(data.stats && data.stats.deposited),
         status:     data.status     || 'active',
-        createdAt:  data.createdAt  ? data.createdAt.toMillis() : 0,
+        createdAt:  tsMs(data.createdAt),
       });
     });
-    filteredPlayers = allPlayers;
-    currentPage     = 1;
-    document.getElementById('sidebarPlayerCount').textContent = allPlayers.length;
-    renderPlayers();
-    renderAnalytics();
-    renderDashboard();
-  } catch(e) {
-    document.getElementById('playersList').innerHTML = `<div class="empty-state" style="color:#f87171;">❌ ${e.message}</div>`;
+    arr.sort((a, b) => b.createdAt - a.createdAt);
+    allPlayers = arr;
+    const countEl = document.getElementById('sidebarPlayerCount');
+    if (countEl) countEl.textContent = allPlayers.length;
+    filterPlayers();
+  } catch (e) {
+    console.error('loadPlayers', e);
+    if (listEl) listEl.innerHTML = `<div class="empty-state" style="color:#f87171;">❌ Could not load players: ${escHtml(e.message || e)}<br><br><button class="action-btn edit" onclick="loadPlayers()">🔄 Retry</button></div>`;
+    return;
   }
+  // These are independent of the players list; a failure here must not replace it with an error.
+  try { renderAnalytics(); } catch (e) { console.warn('renderAnalytics', e); }
+  try { renderDashboard(); } catch (e) { console.warn('renderDashboard', e); }
 }
+window.loadPlayers = loadPlayers;
 
 // ── Support inbox (supportChats/{uid} + /messages) ────────
 let supChats = [], supSel = null, unsubSupChats = null, unsubSupMsgs = null;
@@ -2371,7 +2462,7 @@ let adsList = [], adsLoaded = false;
 async function loadAdsSettings(){
   try {
     const snap = await getDoc(doc(db, 'siteConfig', 'ads'));
-    adsList = (snap.exists() && Array.isArray(snap.data().ads)) ? snap.data().ads : JSON.parse(JSON.stringify(AD_DEFAULTS));
+    adsList = (snap.exists && Array.isArray(snap.data().ads)) ? snap.data().ads : JSON.parse(JSON.stringify(AD_DEFAULTS));
     adsLoaded = true;
     renderAds();
   } catch(e) {
@@ -2482,7 +2573,7 @@ function startCryptoSettingsListener(){
   if (unsubCryptoCfg) unsubCryptoCfg();
   try {
     unsubCryptoCfg = onSnapshot(doc(db, 'siteConfig', 'cryptoSettings'), snap => {
-      const d = snap.exists() ? snap.data() : {};
+      const d = snap.exists ? snap.data() : {};
       savedCrypto = {
         name:    d.name    || CRYPTO_DEFAULTS.name,
         network: d.network || CRYPTO_DEFAULTS.network,
@@ -2492,7 +2583,7 @@ function startCryptoSettingsListener(){
       };
       if (!cryptoFormDirty) { fillCryptoForm(savedCrypto); cryptoFormDirty = false; }
       const st = document.getElementById('cryptoSettingsStatus');
-      if (snap.exists() && d.updatedAt && st && !cryptoFormDirty) {
+      if (snap.exists && d.updatedAt && st && !cryptoFormDirty) {
         st.style.display = 'flex'; st.className = 'status-bar';
         st.innerHTML = '🟢 Live wallet: <strong style="margin:0 4px;">' + escHtml(savedCrypto.name + ' ' + savedCrypto.network) + '</strong> — last updated ' + (d.updatedAt.toDate ? d.updatedAt.toDate().toLocaleString('en-KE') : '');
       }
@@ -2580,7 +2671,11 @@ function startWithdrawalsListener(){
         renderPendingWds();
         updateCryptoBadge();
       },
-      err => { console.warn('Withdrawals listener', err); }
+      err => {
+        console.warn('Withdrawals listener', err);
+        const e = document.getElementById('pendingWdList');
+        if (e) e.innerHTML = '<div class="empty-state" style="color:#f87171;">❌ ' + escHtml(err.message || 'Failed to load') + '</div>';
+      }
     );
   } catch(e){ console.warn(e); }
 }
@@ -2729,20 +2824,20 @@ function renderPlayers() {
       <div class="player-avatar">${globalIdx}</div>
       <div class="player-info">
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-          <span class="player-name">${p.name || (p.email ? p.email.replace(/@.*$/,'') : (p.phone || p.id.slice(0,10)))}</span>
+          <span class="player-name">${escHtml(p.name || (p.email ? p.email.replace(/@.*$/,'') : (p.phone || p.id.slice(0,10))))}</span>
           ${statusBadge}
         </div>
-        <div class="player-phone">${phone}</div>
-        <div class="player-email">${email}</div>
+        <div class="player-phone">${escHtml(phone)}</div>
+        <div class="player-email">${escHtml(email)}</div>
       </div>
       <div class="player-balance">
         <div class="player-bal-val">KES ${p.balance.toLocaleString()}</div>
         <div class="player-bal-label">Balance</div>
       </div>
       <div class="player-actions">
-        <button class="action-btn edit" onclick="openEditPlayer('${p.id}')">✏️ Edit</button>
-        <button class="action-btn suspend" onclick="toggleSuspend('${p.id}','${p.status}')">${p.status === 'suspended' ? '✅ Unsuspend' : '🚫 Suspend'}</button>
-        <button class="action-btn delete" onclick="openDeletePlayer('${p.id}','${(p.email||p.phone||p.id).replace(/'/g,'')}')">🗑️</button>
+        <button class="action-btn edit" onclick="openEditPlayer(${jsq(p.id)})">✏️ Edit</button>
+        <button class="action-btn suspend" onclick="toggleSuspend(${jsq(p.id)},${jsq(p.status)})">${p.status === 'suspended' ? '✅ Unsuspend' : '🚫 Suspend'}</button>
+        <button class="action-btn delete" onclick="openDeletePlayer(${jsq(p.id)},${jsq(p.email||p.phone||p.id)})">🗑️</button>
       </div>
     </div>`;
   }).join('');
@@ -2778,6 +2873,7 @@ window.goToPage_players = function(p) {
 window.filterPlayers = function() {
   const q = document.getElementById('playerSearch').value.toLowerCase().trim();
   filteredPlayers = q ? allPlayers.filter(p =>
+    (p.name||'').toLowerCase().includes(q) ||
     (p.email||'').toLowerCase().includes(q) ||
     (p.phone||'').includes(q) ||
     p.id.toLowerCase().includes(q) ||
@@ -2809,7 +2905,13 @@ window.zeroAllBalances = async function() {
 
 // ── Dashboard Analytics ────────────────────────────────────
 function renderDashboard() {
-  if (!allPlayers.length) return;
+  if (!allPlayers.length) {
+    ['statTotalPlayers','statNewToday','statActive','statSuspended'].forEach(id => { const e = document.getElementById(id); if (e) e.textContent = '0'; });
+    const tb = document.getElementById('statTotalBalance'); if (tb) tb.textContent = 'KES 0';
+    const nc = document.getElementById('statNewTodayChange'); if (nc) nc.textContent = '+0 this week';
+    document.getElementById('recentPlayers').innerHTML = '<div class="empty-state">No players registered yet</div>';
+    return;
+  }
   document.getElementById('statTotalPlayers').textContent = allPlayers.length;
 
   const now = Date.now();
@@ -2839,9 +2941,9 @@ function renderDashboard() {
     <div class="player-row">
       <div class="player-avatar" style="font-size:11px;">${initials}</div>
       <div class="player-info">
-        <div class="player-name">${p.name || (p.email ? p.email.replace(/@.*$/,'') : (p.phone || p.id.slice(0,10)))}</div>
-        <div class="player-phone">${phone}</div>
-        <div class="player-email">${email}</div>
+        <div class="player-name">${escHtml(p.name || (p.email ? p.email.replace(/@.*$/,'') : (p.phone || p.id.slice(0,10))))}</div>
+        <div class="player-phone">${escHtml(phone)}</div>
+        <div class="player-email">${escHtml(email)}</div>
       </div>
       <div style="text-align:right;">
         <div style="font-size:11px;color:var(--text-dim);">${dt}</div>
@@ -2858,7 +2960,8 @@ function renderAnalytics() {
   const today = new Date().getDay();
   const bars = [];
   for (let i = 6; i >= 0; i--) {
-    const dayStart = now - i * 86400000 - (now % 86400000);
+    const _m = new Date(); _m.setHours(0,0,0,0);
+    const dayStart = _m.getTime() - i * 86400000;
     const dayEnd   = dayStart + 86400000;
     const count    = allPlayers.filter(p => p.createdAt >= dayStart && p.createdAt < dayEnd).length;
     const d = new Date(dayStart);
@@ -2873,35 +2976,62 @@ function renderAnalytics() {
     </div>`).join('');
 }
 
-// ── Transactions (mock + real) ─────────────────────────────
+// ── Transactions (real data: pendingWithdrawals + pendingPayments) ─────
 let allTx      = [];
 let filteredTx = [];
 let txPage     = 1;
 const TX_PAGE  = 20;
 
-// Generate mock transactions from players for demo
-function generateMockTx() {
-  allTx = [];
-  allPlayers.slice(0, 30).forEach((p, i) => {
-    const types = ['deposit','withdrawal'];
-    const statuses = ['pending','success','success','success','failed'];
-    const type   = types[i % 2];
-    const status = statuses[i % 5];
-    allTx.push({
-      id:     'tx_' + p.id.slice(0,8) + '_' + i,
-      player: p.email ? p.email.replace(/@.*$/,'') : (p.phone || p.id.slice(0,10)),
-      phone:  formatPhone(p.phone),
-      type,
-      amount: Math.floor(Math.random() * 4900 + 100),
-      status,
-      notes:  '',
-      ts:     p.createdAt + i * 60000,
-    });
-  });
-  allTx.sort((a,b) => b.ts - a.ts);
-  filteredTx = allTx;
-  renderTx();
+function txNormStatus(s) {
+  s = String(s || '').toLowerCase();
+  if (s === 'success' || s === 'paid' || s === 'completed' || s === 'approved') return 'success';
+  if (s === 'rejected' || s === 'failed' || s === 'cancelled' || s === 'canceled') return 'failed';
+  return 'pending';
 }
+
+async function loadTransactions() {
+  const el = document.getElementById('txList');
+  if (!el) return;
+  el.innerHTML = '<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading transactions…</div>';
+  try {
+    const [wSnap, pSnap] = await Promise.all([
+      getDocs(collection(db, 'pendingWithdrawals')),
+      getDocs(collection(db, 'pendingPayments'))
+    ]);
+    const list = [];
+    wSnap.forEach(s => {
+      const x = s.data() || {};
+      list.push({
+        src: 'pendingWithdrawals', docId: s.id,
+        player: x.name || (x.email ? String(x.email).replace(/@.*$/, '') : (x.uid || s.id)),
+        phone: formatPhone(String(x.phone || '')),
+        type: 'withdrawal', amount: numOr0(x.amount),
+        status: txNormStatus(x.status), notes: x.notes || '',
+        ts: tsMs(x.createdAt)
+      });
+    });
+    pSnap.forEach(s => {
+      const x = s.data() || {};
+      const pl = allPlayers.find(p => p.id === x.userId);
+      list.push({
+        src: 'pendingPayments', docId: s.id,
+        player: pl ? (pl.name || (pl.email ? pl.email.replace(/@.*$/, '') : pl.id)) : (x.userId || s.id),
+        phone: pl ? formatPhone(pl.phone) : '—',
+        type: 'deposit', amount: numOr0(x.amount),
+        status: txNormStatus(x.status), notes: x.notes || '',
+        ts: tsMs(x.createdAt)
+      });
+    });
+    list.sort((a, b) => b.ts - a.ts);
+    list.forEach((t, i) => { t.i = i; });
+    allTx = list;
+    filterTx();
+  } catch (e) {
+    console.error('loadTransactions', e);
+    el.innerHTML = `<div class="empty-state" style="color:#f87171;">❌ Could not load transactions: ${escHtml(e.message || e)}<br><br><button class="action-btn edit" onclick="loadTransactions()">🔄 Retry</button></div>`;
+  }
+}
+window.loadTransactions = loadTransactions;
 
 function renderTx() {
   const el = document.getElementById('txList');
@@ -2911,22 +3041,22 @@ function renderTx() {
   if (txPage > totalPages) txPage = totalPages;
   const slice = filteredTx.slice((txPage-1)*TX_PAGE, txPage*TX_PAGE);
 
-  if (!total) { el.innerHTML = `<div class="empty-state">No transactions found</div>`; return; }
+  if (!total) { el.innerHTML = `<div class="empty-state">No transactions found<div style="font-size:11px;opacity:.6;margin-top:6px;">Shows pending deposits and all withdrawal requests. Completed deposits are not logged by the server.</div></div>`; return; }
   el.innerHTML = slice.map(tx => {
     const sc = tx.status === 'success' ? 'tx-success' : tx.status === 'failed' ? 'tx-failed' : 'tx-pending';
     const icon = tx.type === 'deposit' ? '⬇️' : '⬆️';
-    const dt = tx.ts ? new Date(tx.ts).toLocaleDateString() : '—';
+    const dt = tx.ts ? new Date(tx.ts).toLocaleString('en-KE', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }) : '—';
     return `
     <div class="tx-row">
       <div class="tx-icon ${tx.type}">${icon}</div>
       <div class="tx-info">
-        <div class="tx-player">${tx.player}</div>
-        <div class="tx-meta">${tx.phone} · ${dt} · ${tx.type.toUpperCase()}</div>
+        <div class="tx-player">${escHtml(tx.player)}</div>
+        <div class="tx-meta">${escHtml(tx.phone)} · ${escHtml(dt)} · ${tx.type.toUpperCase()}</div>
       </div>
       <div class="tx-amount ${tx.type}">KES ${tx.amount.toLocaleString()}</div>
       <div class="tx-actions">
         <span class="tx-status-badge ${sc}">${tx.status}</span>
-        <button class="action-btn edit" style="padding:5px 8px;font-size:10px;" onclick="openEditTx('${tx.id}')">✏️</button>
+        <button class="action-btn edit" style="padding:5px 8px;font-size:10px;" onclick="openEditTx(${tx.i})">✏️</button>
       </div>
     </div>`;
   }).join('') + buildPagination(txPage, totalPages, 'tx');
@@ -2943,7 +3073,7 @@ window.filterTx = function() {
   const ty = document.getElementById('txTypeFilter').value;
   const st = document.getElementById('txStatusFilter').value;
   filteredTx = allTx.filter(tx =>
-    (!q  || tx.player.toLowerCase().includes(q) || tx.phone.includes(q)) &&
+    (!q  || String(tx.player).toLowerCase().includes(q) || String(tx.phone).includes(q)) &&
     (!ty || tx.type === ty) &&
     (!st || tx.status === st)
   );
@@ -3085,28 +3215,33 @@ window.confirmDeletePlayer = async function() {
 };
 
 // ── Transaction Actions ────────────────────────────────────
-window.openEditTx = function(id) {
-  const tx = allTx.find(x => x.id === id);
+window.openEditTx = function(i) {
+  const tx = allTx[i];
   if (!tx) return;
-  document.getElementById('editTxId').value     = tx.id;
+  document.getElementById('editTxId').value     = String(tx.i);
   document.getElementById('editTxType').value   = tx.type;
-  document.getElementById('editTxAmount').value = tx.amount;
+  const amt = document.getElementById('editTxAmount');
+  amt.value = tx.amount; amt.readOnly = true;   // amount is a record of what the player requested
   document.getElementById('editTxStatus').value = tx.status;
   document.getElementById('editTxNotes').value  = tx.notes || '';
   openModal('editTxModal');
 };
 
 window.saveTxEdit = async function() {
-  const id     = document.getElementById('editTxId').value;
-  const amount = parseFloat(document.getElementById('editTxAmount').value) || 0;
+  const tx = allTx[Number(document.getElementById('editTxId').value)];
+  if (!tx) { closeModal('editTxModal'); return; }
   const status = document.getElementById('editTxStatus').value;
   const notes  = document.getElementById('editTxNotes').value.trim();
-  // Update local (mock)
-  const tx = allTx.find(x => x.id === id);
-  if (tx) { tx.amount = amount; tx.status = status; tx.notes = notes; }
-  closeModal('editTxModal');
-  renderTx();
-  toast('✅ Transaction updated');
+  const stored = tx.src === 'pendingPayments'
+    ? { success: 'SUCCESS', failed: 'FAILED', pending: 'PENDING' }[status]
+    : { success: 'success', failed: 'rejected', pending: 'pending' }[status];
+  try {
+    await updateDoc(doc(db, tx.src, tx.docId), { status: stored, notes, reviewedBy: currentAdminUid || '' });
+    tx.status = status; tx.notes = notes;
+    closeModal('editTxModal');
+    renderTx();
+    toast('✅ Transaction updated (player balance not changed)');
+  } catch (e) { toast('❌ ' + e.message, 'warn'); }
 };
 
 // ── Store Settings ─────────────────────────────────────────
@@ -3116,7 +3251,7 @@ async function loadStoreSettings() {
   storeLoaded = true;
   try {
     const snap = await getDoc(doc(db, 'siteConfig', 'storeSettings'));
-    const d = snap.exists() ? snap.data() : {};
+    const d = snap.exists ? snap.data() : {};
 
     // Deposits
     document.getElementById('storeDepositsEnabled').checked   = d.depositsEnabled !== false;
@@ -3153,7 +3288,7 @@ async function loadStoreSettings() {
     document.getElementById('storeRefereeBonus').value    = R.referee  ?? 20;
 
     const statusEl = document.getElementById('storeSettingsStatus');
-    if (snap.exists()) {
+    if (snap.exists) {
       statusEl.style.display = 'flex';
       statusEl.className = 'status-bar';
       const ts = d.updatedAt ? new Date(d.updatedAt.seconds * 1000).toLocaleString('en-KE') : 'unknown';
@@ -3270,10 +3405,259 @@ window.saveStoreSettings = async function() {
   }
 };
 
+// ── Backup & Restore (Store Settings) ─────────────────────
+const BK_TABLES = [
+  { key:'siteConfig',            label:'Site & store settings',  desc:'Store limits, ads, crypto wallet, live link, referral amounts', def:true },
+  { key:'gameCategories',        label:'Game categories',        desc:'Football categories',                                           def:true },
+  { key:'footballGames',         label:'Football games',         desc:'Games, odds and results' },
+  { key:'footballBets',          label:'Football bet slips',     desc:'Player football bets' },
+  { key:'sportsBets',            label:'Sports bets',            desc:'Player sports bets' },
+  { key:'gameRounds',            label:'Aviator rounds',         desc:'Crash queue and round state' },
+  { key:'users',                 label:'Players',                desc:'Profiles, balances, stats and transaction history' },
+  { key:'referralCodes',         label:'Referral codes',         desc:'' },
+  { key:'referrals',             label:'Referrals',              desc:'' },
+  { key:'pendingWithdrawals',    label:'Withdrawals',            desc:'Withdrawal requests and their status' },
+  { key:'pendingPayments',       label:'Pending deposits',       desc:'Deposits waiting for M-Pesa confirmation' },
+  { key:'supportChats',          label:'Support chats',          desc:'Chat threads' },
+  { key:'supportChats_messages', label:'Support messages',       desc:'Messages inside support chats' },
+  { key:'bigWins',               label:'Big wins',               desc:'Homepage big-win feed' },
+  { key:'casinoGames',           label:'Casino games',           desc:'' },
+  { key:'jackpotGames',          label:'Jackpot games',          desc:'' },
+  { key:'popularGames',          label:'Popular games',          desc:'' },
+  { key:'virtualSports',         label:'Virtual sports',         desc:'' },
+  { key:'liveMatches',           label:'Live matches',           desc:'Homepage live matches' },
+  { key:'upcomingMatches',       label:'Upcoming matches',       desc:'Homepage upcoming matches' },
+  { key:'admins',                label:'Admin accounts',         desc:'Who can open this panel — restore with care' },
+];
+const BK_KEYS = new Set(BK_TABLES.map(t => t.key));
+let _bkParsed = null;
+
+function bkRenderList() {
+  const el = document.getElementById('bkTableList');
+  if (!el) return;
+  el.innerHTML = BK_TABLES.map(t => `
+    <label class="bk-row">
+      <input type="checkbox" class="bk-chk" value="${t.key}" ${t.def ? 'checked' : ''}>
+      <div><div class="bk-name">${escHtml(t.label)}<span class="bk-key">${t.key}</span></div>${t.desc ? `<div class="bk-desc">${escHtml(t.desc)}</div>` : ''}</div>
+    </label>`).join('');
+}
+bkRenderList();
+
+window.bkPreset = function(name) {
+  const settings = new Set(['siteConfig', 'gameCategories']);
+  document.querySelectorAll('#bkTableList .bk-chk').forEach(c => {
+    c.checked = name === 'all' ? c.value !== 'admins' : name === 'settings' ? settings.has(c.value) : false;
+  });
+};
+function bkSelected() { return [...document.querySelectorAll('#bkTableList .bk-chk:checked')].map(c => c.value); }
+
+function bkStatus(id, msg, kind) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.style.display = 'flex';
+  el.className = 'status-bar' + (kind === 'warn' ? ' warn' : kind === 'err' ? ' off' : '');
+  el.textContent = msg;
+}
+function bkStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+}
+
+async function bkFetchRows(table, cols) {
+  const out = [], size = 1000;
+  for (let from = 0; from < 500000; from += size) {
+    const { data, error } = await supabase.from(table).select(cols).order('id', { ascending: true }).range(from, from + size - 1);
+    if (error) throw new Error(table + ': ' + error.message);
+    out.push(...(data || []));
+    if (!data || data.length < size) break;
+  }
+  return out;
+}
+
+async function bkBuild(tables, onMsg) {
+  const data = {}, counts = {};
+  for (const t of tables) {
+    if (onMsg) onMsg('Reading ' + t + '…');
+    data[t] = await bkFetchRows(t, 'id,parent_id,data,updated_at');
+    counts[t] = data[t].length;
+  }
+  return { meta: { format: 'pesa-backup', version: 1, createdAt: new Date().toISOString(), createdBy: currentAdminUid || '', source: location.host, tables, counts }, data };
+}
+
+function bkDownload(obj, prefix) {
+  const blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = prefix + '-' + bkStamp() + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
+}
+
+window.bkBackup = async function() {
+  const tables = bkSelected();
+  if (!tables.length) { toast('Select at least one item to back up', 'warn'); return; }
+  const btn = document.getElementById('bkBackupBtn');
+  btn.disabled = true;
+  try {
+    const obj = await bkBuild(tables, m => bkStatus('bkBackupStatus', '⏳ ' + m));
+    bkDownload(obj, 'pesa-backup');
+    const rows = Object.values(obj.meta.counts).reduce((a, b) => a + b, 0);
+    bkStatus('bkBackupStatus', '✅ Backup downloaded — ' + tables.length + ' item(s), ' + rows.toLocaleString() + ' record(s)');
+    toast('✅ Backup downloaded');
+  } catch (e) {
+    console.error('backup', e);
+    bkStatus('bkBackupStatus', '❌ Backup failed: ' + (e.message || e), 'err');
+  } finally { btn.disabled = false; }
+};
+
+window.bkLoadFile = async function(input) {
+  _bkParsed = null;
+  document.getElementById('bkRestorePanel').style.display = 'none';
+  const file = input.files && input.files[0];
+  if (!file) return;
+  let obj;
+  try { obj = JSON.parse(await file.text()); }
+  catch (e) { bkStatus('bkRestoreStatus', '❌ That file is not valid JSON.', 'err'); return; }
+  if (!obj || !obj.meta || obj.meta.format !== 'pesa-backup' || !obj.data || typeof obj.data !== 'object') {
+    bkStatus('bkRestoreStatus', '❌ This is not a Pesa backup file.', 'err'); return;
+  }
+  const tables = {}, unknown = [];
+  let badRows = 0;
+  for (const t of Object.keys(obj.data)) {
+    if (!BK_KEYS.has(t) || !Array.isArray(obj.data[t])) { unknown.push(t); continue; }
+    tables[t] = [];
+    for (const r of obj.data[t]) {
+      if (r && typeof r.id === 'string' && r.id && r.data && typeof r.data === 'object' && !Array.isArray(r.data)) {
+        tables[t].push({ id: r.id, parent_id: typeof r.parent_id === 'string' ? r.parent_id : null, data: r.data, updated_at: typeof r.updated_at === 'string' ? r.updated_at : null });
+      } else badRows++;
+    }
+  }
+  if (!Object.keys(tables).length) { bkStatus('bkRestoreStatus', '❌ The file has nothing that can be restored.', 'err'); return; }
+  _bkParsed = { tables };
+  const when = obj.meta.createdAt ? new Date(obj.meta.createdAt).toLocaleString('en-KE') : 'unknown date';
+  document.getElementById('bkFileInfo').textContent =
+    file.name + ' · created ' + when + (obj.meta.source ? ' · from ' + obj.meta.source : '') +
+    (badRows ? ' · ' + badRows + ' invalid record(s) will be skipped' : '') +
+    (unknown.length ? ' · ignored unknown: ' + unknown.join(', ') : '');
+  document.getElementById('bkRestoreList').innerHTML = BK_TABLES.filter(t => tables[t.key]).map(t => `
+    <label class="bk-row">
+      <input type="checkbox" class="bk-rchk" value="${t.key}" ${t.key === 'admins' ? '' : 'checked'}>
+      <div><div class="bk-name">${escHtml(t.label)}<span class="bk-key">${t.key}</span></div></div>
+      <div class="bk-count">${tables[t.key].length.toLocaleString()} record(s)</div>
+    </label>`).join('');
+  document.getElementById('bkConfirm').value = '';
+  document.getElementById('bkRestorePanel').style.display = 'block';
+  document.getElementById('bkRestoreStatus').style.display = 'none';
+};
+
+window.bkRestore = async function() {
+  if (!_bkParsed) { toast('Choose a backup file first', 'warn'); return; }
+  const tables = [...document.querySelectorAll('#bkRestoreList .bk-rchk:checked')].map(c => c.value);
+  if (!tables.length) { toast('Select at least one item to restore', 'warn'); return; }
+  if (document.getElementById('bkConfirm').value.trim().toUpperCase() !== 'RESTORE') { toast('Type RESTORE to confirm', 'warn'); return; }
+  const mode = (document.querySelector('input[name="bkMode"]:checked') || {}).value || 'merge';
+  const msg = (mode === 'replace'
+    ? 'REPLACE ' + tables.length + ' table(s)? Rows not in the file will be DELETED.'
+    : 'Restore ' + tables.length + ' item(s)? Existing rows with the same ID will be overwritten.');
+  if (!confirm(msg)) return;
+
+  const btn = document.getElementById('bkRestoreBtn');
+  btn.disabled = true;
+  const log = [];
+  const say = (m, kind) => { log.push(m); bkStatus('bkRestoreStatus', log.join('\n'), kind); };
+  try {
+    if (document.getElementById('bkSafety').checked) {
+      say('⏳ Saving a safety backup of current data…');
+      const safety = await bkBuild(tables);
+      bkDownload(safety, 'pesa-before-restore');
+      log[log.length - 1] = '✅ Safety backup downloaded';
+    }
+    for (const t of tables) {
+      const rows = _bkParsed.tables[t];
+      say('⏳ Restoring ' + t + ' (' + rows.length.toLocaleString() + ')…');
+      const nowIso = new Date().toISOString();
+      for (let i = 0; i < rows.length; i += 200) {
+        const chunk = rows.slice(i, i + 200).map(r => ({ id: r.id, parent_id: r.parent_id, data: r.data, updated_at: r.updated_at || nowIso }));
+        const { error } = await supabase.from(t).upsert(chunk, { onConflict: 'id' });
+        if (error) throw new Error(t + ': ' + error.message);
+      }
+      let removed = 0;
+      if (mode === 'replace') {
+        const keep = new Set(rows.map(r => r.id));
+        const existing = await bkFetchRows(t, 'id');
+        const del = existing.map(r => r.id).filter(id => !keep.has(id) && !(t === 'admins' && id === currentAdminUid));
+        for (let i = 0; i < del.length; i += 100) {
+          const { error } = await supabase.from(t).delete().in('id', del.slice(i, i + 100));
+          if (error) throw new Error(t + ': ' + error.message);
+        }
+        removed = del.length;
+      }
+      log[log.length - 1] = '✅ ' + t + ': ' + rows.length.toLocaleString() + ' restored' + (removed ? ', ' + removed.toLocaleString() + ' removed' : '');
+      bkStatus('bkRestoreStatus', log.join('\n'));
+    }
+    say('🎉 Restore complete');
+    toast('✅ Restore complete');
+    if (tables.includes('users')) loadPlayers();
+    if (tables.includes('siteConfig')) { try { loadStoreSettings(); } catch (e) {} }
+    document.getElementById('bkConfirm').value = '';
+  } catch (e) {
+    console.error('restore', e);
+    say('❌ Restore stopped: ' + (e.message || e) + '\nItems listed above were already restored; the rest were not touched.', 'err');
+  } finally { btn.disabled = false; }
+};
+
+// ── Seed default passwords ──────────────────────────────────
+async function hashDefaultPassword(password, salt) {
+  const data = new TextEncoder().encode(`${salt}:${password}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+  return `sha256$${salt}$${hex}`;
+}
+
+window.seedDefaultPasswords = async function() {
+  if (!confirm('Set password "1234" for every user who doesn\'t already have one? Existing passwords are left untouched.')) return;
+  const btn = document.getElementById('seedPwBtn');
+  btn.disabled = true;
+  const say = (m, kind) => bkStatus('seedPwStatus', m, kind);
+  try {
+    say('⏳ Reading users…');
+    const rows = await bkFetchRows('users', 'id,data');
+    say(`⏳ Found ${rows.length.toLocaleString()} users. Seeding passwords…`);
+
+    let done = 0, created = 0, skipped = 0, failed = 0;
+    const CONC = 15;
+    for (let i = 0; i < rows.length; i += CONC) {
+      const chunk = rows.slice(i, i + CONC);
+      await Promise.all(chunk.map(async r => {
+        const email = r.data && r.data.email;
+        if (!email) { skipped++; return; }
+        const salt = crypto.randomUUID().slice(0, 12);
+        const passwordHash = await hashDefaultPassword('1234', salt);
+        const { error } = await supabase.rpc('app_signup', { p_uid: r.id, p_email: email, p_password_hash: passwordHash });
+        if (error) { if (error.code === '23505') skipped++; else failed++; }
+        else created++;
+      }));
+      done += chunk.length;
+      say(`⏳ ${done.toLocaleString()}/${rows.length.toLocaleString()} — created ${created}, already set ${skipped}, failed ${failed}`);
+    }
+    say(`✅ Done — ${created.toLocaleString()} password(s) set to "1234", ${skipped.toLocaleString()} already had one, ${failed.toLocaleString()} failed`, failed ? 'warn' : '');
+    toast('✅ Password seeding complete');
+  } catch (e) {
+    console.error('seed passwords', e);
+    say('❌ Failed: ' + (e.message || e), 'err');
+  } finally { btn.disabled = false; }
+};
+
 // ── Logout ─────────────────────────────────────────────────
 window.doLogout = async function() {
-  if (unsubQueue) unsubQueue();
-  await signOut(auth);
+  const stop = f => { try { if (typeof f === 'function') f(); } catch (e) { console.warn('unsubscribe failed', e); } };
+  stop(unsubQueue); stop(unsubSupChats); stop(unsubSupMsgs); stop(unsubCryptoCfg);
+  stop(unsubCrypto); stop(unsubWd); stop(unsubCategories);
+  unsubQueue = unsubSupChats = unsubSupMsgs = unsubCryptoCfg = unsubCrypto = unsubWd = unsubCategories = null;
+  if (_autoAdvanceTimer) { clearTimeout(_autoAdvanceTimer); _autoAdvanceTimer = null; }
+  _autoAdvanceActive = false;
+  currentAdminUid = null; window.currentAdminUid = null;
+  try { await signOut(auth); } catch (e) { console.warn('signOut failed', e); }
   window.location.replace('pesa-managers-login.html');
 };
 
@@ -3291,7 +3675,7 @@ window.switchPage = function(id) {
   });
   closeSidebar();
   // Lazy load on first visit
-  if (id === 'transactions' && !allTx.length && allPlayers.length) generateMockTx();
+  if (id === 'transactions') loadTransactions();
   if (id === 'store' && !storeLoaded) loadStoreSettings();
   if (id === 'ads' && !adsLoaded) loadAdsSettings();
   // Set today's date in create game modal when football page opens
@@ -3371,6 +3755,12 @@ function startGamesListener() {
     allGames = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderAllGames();
     updateGamesSidebarBadge();
+  }, err => {
+    console.warn('games listener', err);
+    ['liveGamesList','upcomingGamesList','finishedGamesList'].forEach(id => {
+      const e = document.getElementById(id);
+      if (e) e.innerHTML = '<div class="empty-state" style="color:#f87171;">❌ Could not load games: ' + escHtml(err.message || err) + '</div>';
+    });
   });
 }
 
@@ -3382,6 +3772,10 @@ function startBetslipsListener() {
     updateBetSidebarBadge();
     // Update betslip game filter dropdown
     refreshGameFilter();
+  }, err => {
+    console.warn('betslips listener', err);
+    const e = document.getElementById('betslipsList');
+    if (e) e.innerHTML = '<div class="empty-state" style="color:#f87171;">❌ Could not load bet slips: ' + escHtml(err.message || err) + '</div>';
   });
 }
 
@@ -3839,8 +4233,8 @@ function calcTrueMinute(game, nowMs) {
 function startGameTimer(game) {
   if (gameTimers[game.id]) return; // already running
 
-  // Track the last minute we wrote to Firestore so we only write once per minute
-  let _lastFirestoreMinute = -1;
+  // Track the last minute we wrote to Supabase so we only write once per minute
+  let _lastSupabaseMinute = -1;
 
   gameTimers[game.id] = setInterval(async () => {
     const now         = Date.now();
@@ -3849,7 +4243,7 @@ function startGameTimer(game) {
     // ── Derive true minute from wall clock ────────────────────
     const { minute, half, halfTime, inSecondHalf } = calcTrueMinute(currentGame, now);
 
-    // ── Half-time transition: if we just calculated HT but Firestore isn't in HT yet ──
+    // ── Half-time transition: if we just calculated HT but Supabase isn't in HT yet ──
     if (halfTime && !currentGame.halfTime) {
       clearInterval(gameTimers[game.id]);
       delete gameTimers[game.id];
@@ -3887,10 +4281,10 @@ function startGameTimer(game) {
       progEl.style.width = Math.min(100, (minute / totalMin) * 100) + '%';
     }
 
-    // ── Write minute to Firestore once per real minute ────────
+    // ── Write minute to Supabase once per real minute ────────
     // This ensures any admin who logs in mid-game gets the correct minute instantly.
-    if (minute !== _lastFirestoreMinute) {
-      _lastFirestoreMinute = minute;
+    if (minute !== _lastSupabaseMinute) {
+      _lastSupabaseMinute = minute;
       try {
         await updateDoc(doc(db, 'footballGames', game.id), { minute, half });
       } catch(e) {}
@@ -4219,7 +4613,7 @@ async function settleBet(bet, game) {
     // Correct score (new format: score is the pick key like "1-0", "2-1")
     else if (m === 'correctscore') {
       const ftScoreStr = `${homeScore}-${awayScore}`;
-      // New Firestore format: pick is the score string like "1-0"
+      // New Supabase format: pick is the score string like "1-0"
       if (p.includes('-')) {
         pickWon = p === ftScoreStr;
       } else {
@@ -4320,7 +4714,7 @@ async function settleBet(bet, game) {
     }
     if (won && bet.playerId) {
       const pSnap = await getDoc(doc(db, 'users', bet.playerId));
-      if (pSnap.exists()) {
+      if (pSnap.exists) {
         const bal = (pSnap.data().balance || 0) + payout;
         await updateDoc(doc(db, 'users', bet.playerId), { balance: bal });
       }
@@ -4505,7 +4899,7 @@ window.deleteSelectedFinishedGames = async function() {
   if (!selected.length) return;
   if (!confirm(`Delete ${selected.length} ended game(s)? This cannot be undone.`)) return;
   try {
-    // Firestore allows max 500 ops per batch — chunk to be safe
+    // Supabase allows max 500 ops per batch — chunk to be safe
     for (let i = 0; i < selected.length; i += 450) {
       const batch = writeBatch(db);
       selected.slice(i, i + 450).forEach(id => batch.delete(doc(db, 'footballGames', id)));
@@ -4528,7 +4922,7 @@ async function generateUniqueCodeAdmin() {
       const inUsers = await getDocs(query(collection(db,'users'), where('referralCode','==',s)));
       if (!inUsers.empty) continue;
       const inRegistry = await getDoc(doc(db,'referralCodes',s));
-      if (inRegistry.exists()) continue;
+      if (inRegistry.exists) continue;
       return s;
     } catch(e) { console.warn('code check failed:', e.message); return null; }
   }
@@ -4620,9 +5014,9 @@ function renderBetslips() {
       else if(mkt==='ht1x2') mktLabel='HT';
       else if(mkt==='weh') mktLabel='WEH';
       else mktLabel=p.market||'';
-      return `<span class="betslip-pick" title="${mkt}">${mktLabel ? '<span style="opacity:0.55;font-size:9px;margin-right:3px;">'+mktLabel+'</span>' : ''}${p.label || p.pick} @${(p.odds||1).toFixed(2)}</span>`;
+      return `<span class="betslip-pick" title="${mkt}">${mktLabel ? '<span style="opacity:0.55;font-size:9px;margin-right:3px;">'+mktLabel+'</span>' : ''}${p.label || p.pick} @${Number(p.odds||1).toFixed(2)}</span>`;
     }).join('');
-    const potential = (bet.stake || 0) * (bet.picks || []).reduce((acc, p) => acc * (p.odds||1), 1);
+    const potential = Number(bet.stake || 0) * (bet.picks || []).reduce((acc, p) => acc * Number(p.odds||1), 1);
     const statusClass = bet.status === 'won' ? 'bs-status-won' : bet.status === 'lost' ? 'bs-status-lost' : 'bs-status-pending';
 
     // Full date + time display
@@ -4639,7 +5033,7 @@ function renderBetslips() {
       <div class="betslip-header">
         <div class="betslip-player">👤 ${bet.playerName || bet.playerId || 'Unknown'}</div>
         <div style="display:flex;align-items:center;gap:6px;">
-          <div class="betslip-amount">KES ${(bet.stake||0).toFixed(2)}</div>
+          <div class="betslip-amount">KES ${Number(bet.stake||0).toFixed(2)}</div>
           <button class="action-btn delete" title="Delete betslip" onclick="deleteBetslip('${bet.id}')" style="padding:4px 8px;font-size:12px;line-height:1;">🗑️</button>
         </div>
       </div>
@@ -4703,7 +5097,7 @@ window.openEditBet = function(betId) {
 
   document.getElementById('editBetDetails').innerHTML =
     `<strong>Player:</strong> ${bet.playerName||bet.playerId}<br>
-     <strong>Stake:</strong> KES ${(bet.stake||0).toFixed(2)}<br>
+     <strong>Stake:</strong> KES ${Number(bet.stake||0).toFixed(2)}<br>
      <strong>Game:</strong> ${game ? game.home+' vs '+game.away : bet.gameId}<br>
      <strong>Picks:</strong> ${(bet.picks||[]).map(p=>p.label||p.pick).join(', ')}<br>
      <strong>Potential Win:</strong> KES ${potential.toFixed(2)}`;
@@ -4735,7 +5129,7 @@ window.markBet = async function(betId, status) {
     }
     if (status === 'won' && bet.playerId) {
       const pSnap = await getDoc(doc(db, 'users', bet.playerId));
-      if (pSnap.exists()) {
+      if (pSnap.exists) {
         await updateDoc(doc(db, 'users', bet.playerId), { balance: (pSnap.data().balance||0) + payout });
       }
     }
@@ -4786,7 +5180,7 @@ window.saveBetslip = async function() {
     }
     if (status === 'won' && winnings > 0 && bet.playerId) {
       const pSnap = await getDoc(doc(db, 'users', bet.playerId));
-      if (pSnap.exists()) {
+      if (pSnap.exists) {
         await updateDoc(doc(db, 'users', bet.playerId), { balance: (pSnap.data().balance||0) + winnings });
       }
     }
@@ -4818,7 +5212,11 @@ function startCategoriesListener() {
       const el = document.getElementById('sidebarCatCount');
       if (el) el.textContent = allCategories.length;
     },
-    err => console.warn('categories error', err)
+    err => {
+      console.warn('categories error', err);
+      const e = document.getElementById('categoriesList');
+      if (e) e.innerHTML = '<div class="empty-state" style="color:#f87171;">❌ Could not load categories: ' + escHtml(err.message || err) + '</div>';
+    }
   );
 }
 
@@ -4968,7 +5366,7 @@ window.showJsonStep1 = function() {
   document.getElementById('jsonImportStep2').style.display = 'none';
 };
 
-// ── Normalize a game object from JSON into the Firestore gameData shape ──
+// ── Normalize a game object from JSON into the Supabase gameData shape ──
 function normalizeJsonGame(raw) {
   // Date/time parsing — accepts "2025-06-15", "15/06/2025", "June 15 2025", etc.
   function parseDate(dateStr) {

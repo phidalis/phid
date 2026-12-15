@@ -1,0 +1,573 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+export const SUPABASE_URL = 'https://oomcbuiugvgdszdrlbbj.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_cnOHqQizHEQLtZwQcXMz1Q_jczbZqHt';
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+});
+
+export function initializeApp() {
+  return { url: SUPABASE_URL, key: SUPABASE_KEY };
+}
+
+const TIME_FIELDS = new Set([
+  'createdAt', 'updatedAt', 'lastAt', 'lastLogin', 'placedAt', 'settledAt',
+  'creditedAt', 'verifiedAt', 'submittedAt', 'paidAt', 'finishedAt'
+]);
+
+class FsTimestamp {
+  constructor(value) {
+    const t = new Date(value);
+    this._ms = isNaN(t.getTime()) ? 0 : t.getTime();
+  }
+  toMillis() { return this._ms; }
+  toDate() { return new Date(this._ms); }
+  valueOf() { return this._ms; }
+  toString() { return new Date(this._ms).toISOString(); }
+  toJSON() { return new Date(this._ms).toISOString(); }
+}
+
+function hydrate(value, key) {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(v => hydrate(v, key));
+  if (typeof value !== 'object') return value;
+  if (TIME_FIELDS.has(key) && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    return new FsTimestamp(value);
+  }
+  const out = {};
+  for (const k of Object.keys(value)) out[k] = hydrate(value[k], k);
+  return out;
+}
+
+function dehydrate(value) {
+  if (value instanceof FsTimestamp) return value.toJSON();
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(dehydrate);
+  if (typeof value !== 'object') return value;
+  const out = {};
+  for (const k of Object.keys(value)) out[k] = dehydrate(value[k]);
+  return out;
+}
+
+const SENTINEL = '__sbSentinel';
+
+function isSentinel(v) {
+  return v && typeof v === 'object' && v[SENTINEL] === true;
+}
+
+function sentinel(type, payload) {
+  return { [SENTINEL]: true, type, payload };
+}
+
+export const FieldValue = {
+  serverTimestamp: () => sentinel('timestamp', null),
+  increment: n => sentinel('increment', n),
+  arrayUnion: (...items) => sentinel('arrayUnion', items),
+  deleteField: () => sentinel('delete', null)
+};
+
+function resolveSentinel(current, s) {
+  if (s.type === 'timestamp') return new Date().toISOString();
+  if (s.type === 'increment') {
+    const base = typeof current === 'number' && isFinite(current) ? current : 0;
+    return base + Number(s.payload || 0);
+  }
+  if (s.type === 'arrayUnion') {
+    const arr = Array.isArray(current) ? current.slice() : [];
+    for (const item of s.payload) {
+      const marker = JSON.stringify(item);
+      if (!arr.some(x => JSON.stringify(x) === marker)) arr.push(item);
+    }
+    return arr;
+  }
+  if (s.type === 'delete') return undefined;
+  return current;
+}
+
+function sanitize(value) {
+  if (isSentinel(value)) return resolveSentinel(undefined, value);
+  if (value instanceof FsTimestamp) return value.toJSON();
+  if (Array.isArray(value)) return value.map(sanitize).filter(v => v !== undefined);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k of Object.keys(value)) {
+      const v = sanitize(value[k]);
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  return value;
+}
+
+function getPath(obj, path) {
+  return String(path).split('.').reduce((acc, part) => (acc == null ? undefined : acc[part]), obj);
+}
+
+function setPath(obj, path, value) {
+  const parts = String(path).split('.');
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!cur[parts[i]] || typeof cur[parts[i]] !== 'object') cur[parts[i]] = {};
+    cur = cur[parts[i]];
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+
+function deepMerge(target, source) {
+  const out = { ...(target || {}) };
+  for (const k of Object.keys(source || {})) {
+    const v = source[k];
+    if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) {
+      out[k] = deepMerge(out[k], v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function parsePath(args) {
+  const table = args.length >= 3 ? `${args[0]}_${args[args.length - 1]}` : args[0];
+  const parentId = args.length >= 3 ? args[1] : null;
+  const id = args.length === 2 || args.length === 4 ? args[args.length - 1] : null;
+  const subName = args.length >= 3 ? args[args.length - 1] : null;
+  return { table, parentId, id, subName, isDoc: id !== null };
+}
+
+function docSnap(row, table, subName) {
+  if (!row) return { id: undefined, exists: false, data: () => undefined, ref: null };
+  const parentTable = subName && table.endsWith('_' + subName) ? table.slice(0, -(subName.length + 1)) : table;
+  return {
+    id: row.id,
+    exists: true,
+    data: () => hydrate(row.data, null),
+    ref: doc(null, ...(row.parent_id ? [parentTable, row.parent_id, subName || 'items', row.id] : [table, row.id])),
+    parent_id: row.parent_id || null
+  };
+}
+
+async function selectRows(ref) {
+  const build = () => {
+    let q = supabase.from(ref.table).select('id,parent_id,data');
+    if (ref.parentId !== null && ref.parentId !== undefined) q = q.eq('parent_id', String(ref.parentId));
+    if (ref.id !== null && ref.id !== undefined) q = q.eq('id', String(ref.id));
+    return q;
+  };
+  if (ref.id !== null && ref.id !== undefined) {
+    const { data, error } = await build();
+    if (error) throw error;
+    return data || [];
+  }
+  // Collection read: PostgREST caps a response at 1000 rows, so page through it.
+  const out = [];
+  const size = 1000;
+  for (let from = 0; from < 100000; from += size) {
+    const { data, error } = await build().order('id', { ascending: true }).range(from, from + size - 1);
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < size) break;
+  }
+  return out;
+}
+
+async function upsertRow(ref, data) {
+  const row = {
+    id: String(ref.id),
+    parent_id: ref.parentId === null || ref.parentId === undefined ? null : String(ref.parentId),
+    data: dehydrate(data),
+    updated_at: new Date().toISOString()
+  };
+  const { error } = await supabase.from(ref.table).upsert(row, { onConflict: 'id' });
+  if (error) throw error;
+}
+
+function makeDocRef(table, parentInfo) {
+  const path = parentInfo ? [table, parentInfo[0]] : [table];
+  const ref = {
+    ...parsePath(path.length === 2 ? path : [table]),
+    id: null,
+    path: ''
+  };
+  return ref;
+}
+
+export function doc(db, ...args) {
+  const p = parsePath(args);
+  return {
+    id: p.id,
+    table: p.table,
+    parentId: p.parentId,
+    subName: p.subName,
+    path: args.join('/'),
+    get: async () => {
+      const rows = await selectRows({ table: p.table, parentId: p.parentId, id: p.id });
+      return docSnap(rows[0], p.table, p.subName);
+    },
+    set: async (data, options) => {
+      let next = data;
+      if (options && options.merge) {
+        const rows = await selectRows({ table: p.table, parentId: p.parentId, id: p.id });
+        next = deepMerge(rows[0] ? hydrate(rows[0].data, null) : {}, data);
+      }
+      await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, sanitize(next));
+    },
+    update: async fields => {
+      const rows = await selectRows({ table: p.table, parentId: p.parentId, id: p.id });
+      const current = rows[0] ? hydrate(rows[0].data, null) : {};
+      const next = { ...current };
+      for (const key of Object.keys(fields)) {
+        const value = fields[key];
+        if (isSentinel(value)) {
+          setPath(next, key, resolveSentinel(getPath(next, key), value));
+        } else {
+          setPath(next, key, sanitize(value));
+        }
+      }
+      await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, next);
+    },
+    delete: async () => {
+      let q = supabase.from(p.table).delete().eq('id', String(p.id));
+      if (p.parentId !== null) q = q.eq('parent_id', String(p.parentId));
+      const { error } = await q;
+      if (error) throw error;
+    },
+    onSnapshot: (next, errorCb) => observe({ table: p.table, parentId: p.parentId, id: p.id, subName: p.subName }, true, next, errorCb)
+  };
+}
+
+export function collection(db, ...args) {
+  const p = parsePath(args);
+  return {
+    id: p.table,
+    table: p.table,
+    parentId: p.parentId,
+    subName: p.subName,
+    path: args.join('/'),
+    get: async () => {
+      const rows = await selectRows({ table: p.table, parentId: p.parentId, id: null });
+      return querySnapshot(rows.map(r => docSnap(r, p.table, p.subName)).filter(Boolean));
+    },
+    add: async data => {
+      const id = crypto.randomUUID();
+      await upsertRow({ table: p.table, parentId: p.parentId, id }, sanitize(data));
+      return doc(db, ...args, id);
+    },
+    onSnapshot: (next, errorCb) => observe({ table: p.table, parentId: p.parentId, id: null, subName: p.subName, constraints: [] }, false, next, errorCb)
+  };
+}
+
+function querySnapshot(docs) {
+  return {
+    docs,
+    empty: docs.length === 0,
+    size: docs.length,
+    forEach: fn => docs.forEach(fn)
+  };
+}
+
+export function where(field, op, value) {
+  return { type: 'where', field, op, value };
+}
+
+export function orderBy(field, direction) {
+  return { type: 'orderBy', field, direction: String(direction || 'asc').toLowerCase() };
+}
+
+export function limit(n) {
+  return { type: 'limit', n };
+}
+
+export function query(colRef, ...constraints) {
+  return {
+    table: colRef.table,
+    parentId: colRef.parentId,
+    subName: colRef.subName,
+    constraints,
+    get: async () => {
+      const rows = await selectRows({ table: colRef.table, parentId: colRef.parentId, id: null });
+      return querySnapshot(applyConstraints(rows, constraints).map(r => docSnap(r, colRef.table, colRef.subName)).filter(Boolean));
+    },
+    onSnapshot: (next, errorCb) => observe({ table: colRef.table, parentId: colRef.parentId, id: null, subName: colRef.subName, constraints }, false, next, errorCb)
+  };
+}
+
+function compare(a, op, b) {
+  if (op === '==') return a === b || (a && b && typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
+  if (op === '!=') return a !== b;
+  if (op === '>') return a > b;
+  if (op === '>=') return a >= b;
+  if (op === '<') return a < b;
+  if (op === '<=') return a <= b;
+  if (op === 'array-contains') return Array.isArray(a) && a.some(x => x === b || JSON.stringify(x) === JSON.stringify(b));
+  if (op === 'in') return Array.isArray(b) && b.includes(a);
+  return false;
+}
+
+function applyConstraints(rows, constraints) {
+  let out = rows.slice();
+  for (const c of constraints || []) {
+    if (c.type === 'where') {
+      out = out.filter(r => compare(getPath(hydrate(r.data, null), c.field), c.op, c.value));
+    } else if (c.type === 'orderBy') {
+      out.sort((a, b) => {
+        const av = getPath(hydrate(a.data, null), c.field);
+        const bv = getPath(hydrate(b.data, null), c.field);
+        const an = av instanceof FsTimestamp ? av.toMillis() : (typeof av === 'number' ? av : String(av || ''));
+        const bn = bv instanceof FsTimestamp ? bv.toMillis() : (typeof bv === 'number' ? bv : String(bv || ''));
+        if (an < bn) return c.direction === 'desc' ? 1 : -1;
+        if (an > bn) return c.direction === 'desc' ? -1 : 1;
+        return 0;
+      });
+    } else if (c.type === 'limit') {
+      out = out.slice(0, c.n);
+    }
+  }
+  return out;
+}
+
+let channelCounter = 0;
+
+function observe(ref, single, emit, errorCb) {
+  let closed = false;
+  const send = async () => {
+    if (closed) return;
+    try {
+      const rows = await selectRows(ref);
+      if (closed) return;
+      if (single) {
+        emit(docSnap(rows[0], ref.table, ref.subName));
+      } else {
+        emit(querySnapshot(applyConstraints(rows, ref.constraints || []).map(r => docSnap(r, ref.table, ref.subName)).filter(Boolean)));
+      }
+    } catch (e) {
+      if (errorCb) errorCb(e);
+      else console.warn('[Supabase] listener error:', e.message);
+    }
+  };
+
+  send();
+
+  let timer = null;
+  const channel = supabase.channel(`app-listener-${++channelCounter}`);
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: ref.table }, () => {
+    clearTimeout(timer);
+    timer = setTimeout(send, 150);
+  });
+  channel.subscribe(status => {
+    if (status === 'CHANNEL_ERROR' && errorCb) errorCb(new Error('Supabase realtime channel error'));
+  });
+
+  return () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    supabase.removeChannel(channel);
+  };
+}
+
+export function onSnapshot(ref, next, errorCb) {
+  return ref.onSnapshot ? ref.onSnapshot(next, errorCb) : observe(ref, false, next, errorCb);
+}
+
+export async function getDoc(ref) {
+  return ref.get();
+}
+
+export async function getDocs(ref) {
+  return ref.get ? ref.get() : querySnapshot([]);
+}
+
+export async function setDoc(ref, data, options) {
+  return ref.set(data, options);
+}
+
+export async function updateDoc(ref, fields) {
+  return ref.update(fields);
+}
+
+export async function deleteDoc(ref) {
+  return ref.delete();
+}
+
+export async function addDoc(colRef, data) {
+  return colRef.add(data);
+}
+
+export function serverTimestamp() {
+  return FieldValue.serverTimestamp();
+}
+
+export function increment(n) {
+  return FieldValue.increment(n);
+}
+
+export function arrayUnion(...items) {
+  return FieldValue.arrayUnion(...items);
+}
+
+export function writeBatch() {
+  const operations = [];
+  const batch = {
+    set: (ref, data, options) => { operations.push(() => ref.set(data, options)); return batch; },
+    update: (ref, fields) => { operations.push(() => ref.update(fields)); return batch; },
+    delete: ref => { operations.push(() => ref.delete()); return batch; },
+    commit: async () => { await Promise.all(operations.map(op => op())); operations.length = 0; }
+  };
+  return batch;
+}
+
+export async function runTransaction(db, fn) {
+  const tx = {
+    get: ref => ref.get(),
+    set: (ref, data, options) => ref.set(data, options),
+    update: (ref, fields) => ref.update(fields),
+    delete: ref => ref.delete()
+  };
+  return fn(tx);
+}
+
+export function getDb() {
+  return { type: 'supabase' };
+}
+
+const SESSION_KEY = 'sportybet_supabase_session';
+const listeners = new Set();
+
+function makeUser(uid, email) {
+  return {
+    uid,
+    email: email || '',
+    displayName: '',
+    getIdToken: async () => '',
+    getIdTokenResult: async () => ({ token: '' })
+  };
+}
+
+function readSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    return s && s.uid ? makeUser(s.uid, s.email) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+let currentUser = readSession();
+
+function setSession(user) {
+  currentUser = user;
+  try {
+    if (user) localStorage.setItem(SESSION_KEY, JSON.stringify({ uid: user.uid, email: user.email }));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch (e) {}
+  for (const fn of Array.from(listeners)) {
+    try { fn(currentUser); } catch (e) { console.warn('[Auth] listener error:', e.message); }
+  }
+}
+
+export const auth = {
+  get currentUser() { return currentUser; },
+  signOut: async () => { setSession(null); }
+};
+
+export function getAuth() {
+  return auth;
+}
+
+export function onAuthStateChanged(authObj, callback, errorCallback) {
+  const fn = user => callback(user);
+  listeners.add(fn);
+  Promise.resolve().then(() => {
+    try { fn(currentUser); } catch (e) { if (errorCallback) errorCallback(e); }
+  });
+  return () => listeners.delete(fn);
+}
+
+export async function signOut() {
+  await auth.signOut();
+}
+
+async function hashPassword(password, salt) {
+  const data = new TextEncoder().encode(`${salt}:${password}`);
+  if (globalThis.crypto && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+    return `sha256$${salt}$${hex}`;
+  }
+  let h = 2166136261;
+  for (const b of data) { h ^= b; h = Math.imul(h, 16777619); }
+  return `simple$${salt}$${(h >>> 0).toString(16)}`;
+}
+
+async function verifyPassword(password, stored) {
+  if (!stored) return false;
+  const parts = String(stored).split('$');
+  if (parts.length !== 3) return false;
+  const candidate = await hashPassword(password, parts[1]);
+  return candidate === stored;
+}
+
+export async function createUserWithEmailAndPassword(authObj, email, password) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized || !password) throw { code: 'auth/invalid-credential', message: 'Email and password are required' };
+  const { data: existing, error: lookupError } = await supabase.rpc('app_login', { p_email: normalized });
+  if (lookupError) throw lookupError;
+  if (existing && existing.length) throw { code: 'auth/email-already-in-use', message: 'Account already exists' };
+
+  const uid = crypto.randomUUID();
+  const passwordHash = await hashPassword(password, crypto.randomUUID().slice(0, 12));
+  const { error } = await supabase.rpc('app_signup', {
+    p_uid: uid, p_email: normalized, p_password_hash: passwordHash
+  });
+  if (error) {
+    if (error.code === '23505') throw { code: 'auth/email-already-in-use', message: 'Account already exists' };
+    throw error;
+  }
+
+  const user = makeUser(uid, normalized);
+  setSession(user);
+  return { user };
+}
+
+export async function signInWithEmailAndPassword(authObj, email, password) {
+  const normalized = String(email || '').trim().toLowerCase();
+  const { data: rows, error } = await supabase.rpc('app_login', { p_email: normalized });
+  if (error) throw error;
+  const record = rows && rows[0];
+  if (!record) throw { code: 'auth/user-not-found', message: 'User not found' };
+  if (!(await verifyPassword(password, record.password_hash))) {
+    throw { code: 'auth/wrong-password', message: 'Wrong password' };
+  }
+  const user = makeUser(record.id, record.email);
+  setSession(user);
+  return { user };
+}
+
+export async function updatePassword(authObj, oldPassword, newPassword) {
+  const user = currentUser;
+  if (!user) throw { code: 'auth/requires-recent-login', message: 'Please sign in again.' };
+  if (!newPassword || String(newPassword).length < 4) throw { code: 'auth/weak-password', message: 'New password must be at least 4 characters.' };
+  const { data: rows, error } = await supabase.rpc('app_login', { p_email: user.email });
+  if (error) throw error;
+  const record = rows && rows[0];
+  if (!record || record.id !== user.uid) throw { code: 'auth/user-not-found', message: 'User not found' };
+  if (!(await verifyPassword(oldPassword, record.password_hash))) {
+    throw { code: 'auth/wrong-password', message: 'Current password is incorrect.' };
+  }
+  const newHash = await hashPassword(newPassword, crypto.randomUUID().slice(0, 12));
+  const { data: ok, error: updErr } = await supabase.rpc('app_change_password', {
+    p_uid: user.uid, p_old_hash: record.password_hash, p_new_hash: newHash
+  });
+  if (updErr) throw updErr;
+  if (!ok) throw { code: 'auth/wrong-password', message: 'Password could not be changed. Try again.' };
+}
+
+window.addEventListener('storage', event => {
+  if (event.key === SESSION_KEY) {
+    currentUser = readSession();
+    for (const fn of Array.from(listeners)) fn(currentUser);
+  }
+});

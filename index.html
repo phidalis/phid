@@ -663,7 +663,7 @@
     <div style="margin:10px 14px 0;position:relative;border-radius:20px;overflow:hidden;border:1.5px solid rgba(168,85,247,0.25);background:linear-gradient(180deg,#1a0033 0%,#0f001f 100%);height:220px;">
       <canvas id="aviCanvas" style="width:100%;height:100%;display:block;"></canvas>
       <!-- Multiplier overlay -->
-      <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;select:none;">
+      <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;user-select:none;">
         <div id="aviMultWrap" style="display:flex;flex-direction:column;align-items:center;">
           <div id="aviMultVal" style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:72px;color:white;line-height:1;letter-spacing:-3px;text-shadow:0 0 40px rgba(168,85,247,0.8);">1.00x</div>
           <div style="font-size:11px;color:rgba(255,255,255,0.4);font-weight:700;margin-top:4px;text-transform:uppercase;letter-spacing:0.5px;">multiplier</div>
@@ -982,28 +982,27 @@
   <div class="betslip-count" id="betslipCount">0</div>
 </div>
 
+<!-- PASSWORD NOTICE POPUP -->
+<div id="pwNoticeOverlay" style="display:none;position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,0.75);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:24px;" onclick="if(event.target===this)closePwNotice()">
+  <div style="background:#1a2b3d;border:1px solid rgba(249,115,22,0.35);border-radius:24px;padding:28px 22px;max-width:340px;width:100%;text-align:center;animation:pop 0.25s ease;">
+    <div style="font-size:44px;line-height:1;margin-bottom:10px;">🔐</div>
+    <div style="font-size:19px;font-weight:900;margin-bottom:10px;color:white;">Password Notice</div>
+    <div style="font-size:13.5px;color:rgba(255,255,255,0.75);line-height:1.6;margin-bottom:18px;">
+      If you created your account <b style="color:#fb923c;">before Tue, Dec 15 at 1:00 PM</b>, log in with the default password <b style="color:#fb923c;font-size:16px;">1234</b>, then change your password in <b>Profile → Change Password</b>.<br><br>
+      Accounts created after that time can log in with their own password.
+    </div>
+    <button onclick="closePwNotice()" style="width:100%;padding:13px;border:none;border-radius:14px;font-size:14px;font-weight:900;cursor:pointer;background:#f97316;color:white;">GOT IT</button>
+  </div>
+</div>
+
 <script type="module">
-// ════════════════════════════════════════════════════════════
-//  FIREBASE
-// ════════════════════════════════════════════════════════════
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut }
-  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, doc, onSnapshot, getDoc, getDocs, setDoc, updateDoc, increment, serverTimestamp, collection, addDoc, query, where, orderBy }
-  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeApp, getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut,
+  getDb, doc, onSnapshot, getDoc, getDocs, setDoc, updateDoc, increment, serverTimestamp, collection, addDoc, query, where, orderBy }
+  from './supabase-compat.js';
 
-const FIREBASE_CONFIG = {
-  apiKey:            "AIzaSyBfGx3mLuZ85b_JkRUJXwloLJXNT3uyn7M",
-  authDomain:        "aviator-23914.firebaseapp.com",
-  projectId:         "aviator-23914",
-  storageBucket:     "aviator-23914.firebasestorage.app",
-  messagingSenderId: "139941060687",
-  appId:             "1:139941060687:web:c20f9bafa9d8d3aacf4a3a"
-};
-
-const fbApp = initializeApp(FIREBASE_CONFIG);
-const auth  = getAuth(fbApp);
-const db    = getFirestore(fbApp);
+const sbApp = initializeApp();
+const auth  = getAuth(sbApp);
+const db    = getDb(sbApp);
 
 // ════════════════════════════════════════════════════════════
 //  STATE
@@ -1015,7 +1014,7 @@ let currentScreen = null;
 let currentPage = 'home';
 
 // ═══════════════════════════════════════════════════════════════
-// REAL FOOTBALL GAMES — Firestore Live Feed
+// REAL FOOTBALL GAMES — Supabase Live Feed
 // ═══════════════════════════════════════════════════════════════
 window.fbGames = []; let fbGames = window.fbGames;
 let fbBetSlipItems = [];
@@ -1090,7 +1089,7 @@ function fbMatchCardHTML(game, isLive) {
   '</div>';
 }
 
-// renderAllLiveMatches and renderSportsMatches patched below with Firebase support
+// renderAllLiveMatches and renderSportsMatches patched below with Supabase support
 
 function renderHomeFootballHighlight() {
   const el = document.getElementById('homeFbGames');
@@ -1555,7 +1554,7 @@ window.copyIndexBetCode = function() {
     // Load referral bonus amounts from admin settings (Store Settings → Referral Settings)
     try {
       getDoc(doc(db, 'siteConfig', 'storeSettings')).then(cfgSnap => {
-        if (!cfgSnap.exists()) return;
+        if (!cfgSnap.exists) return;
         const R = (cfgSnap.data().referralBonus) || {};
         const rr = Number(R.referrer);
         const rf = Number(R.referee);
@@ -1578,7 +1577,7 @@ onAuthStateChanged(auth, async user => {
   currentUser = user;
   if (user) {
     // Only auto-redirect if we are NOT in the middle of doSignup()
-    // doSignup() handles its own redirect after the Firestore write completes.
+    // doSignup() handles its own redirect after the Supabase write completes.
     // We detect this by checking a flag set at the start of doSignup().
     if (!window._signingUp) {
       persistPendingFbPicks();
@@ -1605,9 +1604,16 @@ window.openScreen = function(screenId) {
     const el = document.getElementById(screenId);
     el.classList.add('active');
     el.style.display = 'flex';
+    if (screenId === 'loginScreen' || screenId === 'signupScreen') {
+      document.getElementById('pwNoticeOverlay').style.display = 'flex';
+    }
   } else {
     document.getElementById('mainScreen').style.display = 'flex';
   }
+};
+
+window.closePwNotice = function() {
+  document.getElementById('pwNoticeOverlay').style.display = 'none';
 };
 
 window.switchPage = function(page, el) {
@@ -1891,14 +1897,14 @@ window.doSignup = async function() {
   }
   // Build full international phone: +dialCode + digits
   const phone = selectedCountry.dial + digits;
-  // ── Validate referral code directly against Firestore BEFORE creating the account ──
+  // ── Validate referral code directly against Supabase BEFORE creating the account ──
   let referrerUid = null;
   if (refCodeInput) {
     const vBtn = document.getElementById('signupBtn');
     vBtn.disabled = true; vBtn.innerHTML = '<div class="spinner"></div>';
     try {
       const codeSnap = await getDoc(doc(db, 'referralCodes', refCodeInput));
-      if (!codeSnap.exists()) {
+      if (!codeSnap.exists) {
         err.textContent = '❌ Invalid referral code — check it or leave the field empty';
         err.classList.add('show');
         vBtn.disabled = false; vBtn.textContent = 'CREATE MY ACCOUNT →';
@@ -1916,9 +1922,9 @@ window.doSignup = async function() {
   }
   const btn = document.getElementById('signupBtn');
   btn.disabled = true; btn.innerHTML = '<div class="spinner"></div>';
-  // Store name BEFORE auth so aviator.html always has it even if Firestore write races
+  // Store name BEFORE auth so aviator.html always has it even if Supabase write races
   sessionStorage.setItem('newUserName', name);
-  // Flag: tell onAuthStateChanged not to redirect — doSignup() will do it after Firestore write
+  // Flag: tell onAuthStateChanged not to redirect — doSignup() will do it after Supabase write
   window._signingUp = true;
   try {
     const email = phone.replace(/\+/,'') + '@sportybet.site';
@@ -1931,14 +1937,14 @@ window.doSignup = async function() {
     let refereeBonus = 20;
     try {
       const cfgSnap = await getDoc(doc(db, 'siteConfig', 'storeSettings'));
-      if (cfgSnap.exists()) {
+      if (cfgSnap.exists) {
         const R = (cfgSnap.data().referralBonus) || {};
         const v = Number(R.referee);
         if (!isNaN(v) && v >= 0) refereeBonus = v;
       }
     } catch(e) { console.warn('referral config load failed:', e.message); }
     const startBalance = referrerUid && referrerUid !== cred.user.uid ? refereeBonus : 0;
-    // Wait for Firestore doc to be fully written BEFORE redirecting
+    // Wait for Supabase doc to be fully written BEFORE redirecting
     await setDoc(doc(db,'users',cred.user.uid), {
       name,
       phone,                          // full intl format e.g. +254712345678
@@ -1996,7 +2002,7 @@ window.doSignup = async function() {
 };
 
 // ── Referral helpers ────────────────────────────────────────────
-// Generates a code that has NEVER been used before (checked live in Firestore)
+// Generates a code that has NEVER been used before (checked live in Supabase)
 async function uniqueReferralCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (let attempt = 0; attempt < 25; attempt++) {
@@ -2004,7 +2010,7 @@ async function uniqueReferralCode() {
     for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
     try {
       const exists = await getDoc(doc(db, 'referralCodes', s));
-      if (!exists.exists()) return s;
+      if (!exists.exists) return s;
     } catch(e) { return s; } // lookup blocked/unreachable — accept candidate
   }
   let long = '';
@@ -2087,7 +2093,7 @@ window.openBetslip = function() {
 };
 
 // ════════════════════════════════════════════════════════════
-//  DATA — GAMES (loaded from Firestore)
+//  DATA — GAMES (loaded from Supabase)
 // ════════════════════════════════════════════════════════════
 let POPULAR_GAMES  = [];
 let CASINO_GAMES   = [];
@@ -2138,7 +2144,7 @@ async function loadVirtualSports() {
 }
 
 // ════════════════════════════════════════════════════════════
-//  DATA — LIVE MATCHES (loaded from Firestore)
+//  DATA — LIVE MATCHES (loaded from Supabase)
 // ════════════════════════════════════════════════════════════
 let LIVE_MATCHES     = [];
 let UPCOMING_MATCHES = [];
@@ -2461,7 +2467,7 @@ window.indexSearchBetslip = async function() {
   resultEl.innerHTML = '<div style="color:var(--text3);font-size:12px;padding:6px 0;">Searching…</div>';
   try {
     const snap = await getDoc(doc(db, 'sportsBets', rawCode));
-    if (!snap.exists()) { resultEl.innerHTML = '<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:12px;color:var(--red);font-size:13px;font-weight:700;text-align:center;">❌ Betslip not found</div>'; return; }
+    if (!snap.exists) { resultEl.innerHTML = '<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:12px;color:var(--red);font-size:13px;font-weight:700;text-align:center;">❌ Betslip not found</div>'; return; }
     const b = snap.data();
     if (b.expiresAt && Date.now() > b.expiresAt) { resultEl.innerHTML = '<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:12px;color:var(--red);font-size:13px;font-weight:700;text-align:center;">⏰ Betslip expired (30 days)</div>'; return; }
     const displayCode = '#'+rawCode;
@@ -2536,7 +2542,7 @@ function tickJackpot() {
 setInterval(tickJackpot, 1000);
 
 // ════════════════════════════════════════════════════════════
-//  AVIATOR MULTIPLIER PREVIEW (from Firestore) — promo widget
+//  AVIATOR MULTIPLIER PREVIEW (from Supabase) — promo widget
 // ════════════════════════════════════════════════════════════
 const RATE = 0.085;
 let aviatorMult = 1.00;
@@ -2567,7 +2573,7 @@ function startAviatorPreview(crash, start) {
 }
 
 onSnapshot(doc(db, 'gameRounds', 'queue'), snap => {
-  if (!snap.exists()) return;
+  if (!snap.exists) return;
   const d = snap.data();
   if (d.roundStart > 0) {
     startAviatorPreview(d.crashAt || 2.0, d.roundStart);
@@ -2846,7 +2852,7 @@ window.placeBet = function() {
 // ════════════════════════════════════════════════════════════
 //  INIT
 // ════════════════════════════════════════════════════════════
-// Start all Firestore listeners / loaders
+// Start all Supabase listeners / loaders
 loadPopularGames();
 loadCasinoGames();
 loadVirtualSports();

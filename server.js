@@ -2,7 +2,7 @@ const express = require('express');
 const cors    = require('cors');
 const axios   = require('axios');
 const path    = require('path');
-const admin   = require('firebase-admin');
+const sb      = require('./supabase-server');
 
 const app  = express();
 const PORT = process.env.PORT || 10000;
@@ -11,22 +11,8 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
 
-// Firebase Admin SDK
-let db = null;
-try {
-  let serviceAccount;
-  if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-    serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-  } else {
-    serviceAccount = require('./serviceAccountKey.json');
-  }
-  admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
-  db = admin.firestore();
-  console.log('[Firebase] Admin SDK initialized');
-} catch (e) {
-  console.warn('[Firebase] NOT initialized:', e.message);
-  console.warn('[Firebase] Set FIREBASE_SERVICE_ACCOUNT env var on Render');
-}
+const db = sb.db;
+console.log('[Supabase] Client initialized');
 
 // ── PayHero Config ─────────────────────────────────────────────────────────
 // PAYHERO_AUTH_TOKEN must be the ALREADY base64-encoded string from PayHero
@@ -46,7 +32,7 @@ console.log('[PayHero] Auth Token set:', PAYHERO_AUTH_TOKEN ? 'YES' : 'NO');
 
 // ── In-memory payment store ────────────────────────────────────────────────
 // WARNING: This resets on every Render restart.
-// That is WHY we also check Firestore in the status endpoint — Firestore is
+// That is WHY we also check Supabase in the status endpoint — Supabase is
 // the persistent source of truth. paymentStore is only a fast local cache.
 const paymentStore = {};
 
@@ -121,7 +107,7 @@ app.post('/api/deposit', async (req, res) => {
     if (reference)  paymentStore[reference]  = Object.assign({}, entry);
     paymentStore[usedExtRef] = Object.assign({}, entry, { payheroRef: reference });
 
-    // Write a pending record to Firestore so the status endpoint can recover
+    // Write a pending record to Supabase so the status endpoint can recover
     // the userId even after a Render restart wipes paymentStore in memory.
     if (db && userId) {
       db.collection('pendingPayments').doc(usedExtRef).set({
@@ -129,7 +115,7 @@ app.post('/api/deposit', async (req, res) => {
         amount:    Number(amount),
         status:    'PENDING',
         reference: reference || null,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: sb.FieldValue.serverTimestamp(),
       }).catch(e => console.warn('[Deposit] pendingPayments write failed:', e.message));
     }
 
@@ -145,8 +131,8 @@ app.post('/api/deposit', async (req, res) => {
 // ── GET /api/deposit/status ────────────────────────────────────────────────
 // Resolution order:
 //   1. In-memory store (fastest — works if server didn't restart)
-//   2. Firestore users/{userId}.transactions (did callback already credit the user?)
-//   3. Firestore pendingPayments/{extRef} timeout detection (survives restarts)
+//   2. Supabase users/{userId}.transactions (did callback already credit the user?)
+//   3. Supabase pendingPayments/{extRef} timeout detection (survives restarts)
 //   4. PayHero transaction-status API (best-effort fallback)
 //   5. PENDING
 app.get('/api/deposit/status', async (req, res) => {
@@ -175,7 +161,7 @@ app.get('/api/deposit/status', async (req, res) => {
     return res.json({ status: 'FAILED', amount: payment.amount || 0 });
   }
 
-  // ── 2 + 3. Firestore checks ─────────────────────────────────────────────
+  // ── 2 + 3. Supabase checks ─────────────────────────────────────────────
   if (db) {
     try {
       let userId    = payment && payment.userId;
@@ -190,7 +176,7 @@ app.get('/api/deposit/status', async (req, res) => {
         }
       }
 
-      // Check pendingPayments Firestore doc (survives Render restarts)
+      // Check pendingPayments Supabase doc (survives Render restarts)
       if (!userId) {
         const pendingDoc = await db.collection('pendingPayments').doc(reference).get();
         if (pendingDoc.exists) {
@@ -210,15 +196,15 @@ app.get('/api/deposit/status', async (req, res) => {
       }
 
       if (userId) {
-        // Check if Firestore already has a success deposit for this reference.
+        // Check if Supabase already has a success deposit for this reference.
         // We check the user's balance directly — if balance > 0 and pendingPayments
         // doc is gone, the callback already credited the user. We also check the
-        // pendingPayments collection: if it was deleted, it means writeBalanceToFirestore ran.
+        // pendingPayments collection: if it was deleted, it means writeBalanceToSupabase ran.
         // PRIMARY: check if pendingPayments doc was already deleted (callback ran successfully)
         const pendingCheck = await db.collection('pendingPayments').doc(reference).get();
         if (!pendingCheck.exists) {
           // pendingPayments doc was deleted — this means callback ran and credited balance.
-          // Read the actual balance from Firestore to return the correct amount.
+          // Read the actual balance from Supabase to return the correct amount.
           const userSnap = await db.collection('users').doc(userId).get();
           if (userSnap.exists) {
             const userData = userSnap.data();
@@ -245,7 +231,7 @@ app.get('/api/deposit/status', async (req, res) => {
             (tx.note && (tx.note.includes(reference) || (payment && payment.payheroRef && tx.note.includes(payment.payheroRef))))
           );
           if (matched) {
-            console.log('[Status] SUCCESS found in Firestore transactions for', reference);
+            console.log('[Status] SUCCESS found in Supabase transactions for', reference);
             paymentStore[reference] = { status: 'SUCCESS', amount: matched.amount, userId, createdAt };
             db.collection('pendingPayments').doc(reference).delete().catch(() => {});
             return res.json({ status: 'SUCCESS', amount: matched.amount });
@@ -262,7 +248,7 @@ app.get('/api/deposit/status', async (req, res) => {
       }
 
     } catch (fsErr) {
-      console.warn('[Status] Firestore check error:', fsErr.message);
+      console.warn('[Status] Supabase check error:', fsErr.message);
     }
   }
 
@@ -306,7 +292,7 @@ app.get('/api/deposit/status', async (req, res) => {
         const uid = (payment && payment.userId) || null;
         paymentStore[reference] = { status: resolvedStatus, amount: phAmount, userId: uid, createdAt: (payment && payment.createdAt) || Date.now() };
         if (resolvedStatus === 'SUCCESS' && db && uid && phAmount > 0) {
-          writeBalanceToFirestore(uid, phAmount, mpesaReceipt || reference).catch(e => console.warn('[Status] Firebase write failed:', e.message));
+          writeBalanceToSupabase(uid, phAmount, mpesaReceipt || reference).catch(e => console.warn('[Status] Supabase write failed:', e.message));
         }
         db && db.collection('pendingPayments').doc(reference).delete().catch(() => {});
       }
@@ -323,11 +309,11 @@ app.get('/api/deposit/status', async (req, res) => {
   return res.json({ status: 'PENDING', amount: 0 });
 });
 
-// ── Shared Firestore balance write ─────────────────────────────────────────
-async function writeBalanceToFirestore(userId, amount, note) {
-  if (!db)          { console.warn('[Firebase] writeBalance skipped — db not initialized'); return; }
-  if (!userId)      { console.warn('[Firebase] writeBalance skipped — no userId'); return; }
-  if (!amount || amount <= 0) { console.warn('[Firebase] writeBalance skipped — invalid amount:', amount); return; }
+// ── Shared Supabase balance write ─────────────────────────────────────────
+async function writeBalanceToSupabase(userId, amount, note) {
+  if (!db)          { console.warn('[Supabase] writeBalance skipped — db not initialized'); return; }
+  if (!userId)      { console.warn('[Supabase] writeBalance skipped — no userId'); return; }
+  if (!amount || amount <= 0) { console.warn('[Supabase] writeBalance skipped — invalid amount:', amount); return; }
 
   const userDocRef = db.collection('users').doc(userId);
   const now        = new Date();
@@ -343,19 +329,19 @@ async function writeBalanceToFirestore(userId, amount, note) {
     // Admin SDK: snap.exists is a boolean property (not a function)
     if (snap.exists) {
       await userDocRef.update({
-        balance:           admin.firestore.FieldValue.increment(amount),
-        'stats.deposited': admin.firestore.FieldValue.increment(amount),
-        transactions:      admin.firestore.FieldValue.arrayUnion(txEntry),
+        balance:           sb.FieldValue.increment(amount),
+        'stats.deposited': sb.FieldValue.increment(amount),
+        transactions:      sb.FieldValue.arrayUnion(txEntry),
       });
     } else {
       await userDocRef.set({
         balance: amount, stats: { deposited: amount, withdrawn: 0, won: 0, rounds: 0 },
-        transactions: [txEntry], createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        transactions: [txEntry], createdAt: sb.FieldValue.serverTimestamp(),
       });
     }
-    console.log('[Firebase] Balance +KES', amount, 'for', userId);
+    console.log('[Supabase] Balance +KES', amount, 'for', userId);
   } catch (e) {
-    console.error('[Firebase] writeBalanceToFirestore FAILED for', userId, ':', e.message);
+    console.error('[Supabase] writeBalanceToSupabase FAILED for', userId, ':', e.message);
     throw e; // re-throw so caller can catch and log
   }
 }
@@ -391,20 +377,20 @@ app.post('/api/callback', async (req, res) => {
     const existingByCheckout = paymentStore[checkoutId]   || {};
 
     // Amount: PayHero sometimes omits Amount in the callback body.
-    // Without this fallback, amount=0 and writeBalanceToFirestore silently skips the write.
+    // Without this fallback, amount=0 and writeBalanceToSupabase silently skips the write.
     let amount = Number(response.Amount || response.amount || 0);
     if (!amount || amount <= 0) {
       amount = existingByRef.amount || existingByCheckout.amount || 0;
       if (amount > 0) console.log('[Callback] Amount missing in callback — recovered from store:', amount);
     }
 
-    // userId: store → DEP_ pattern → Firestore pendingPayments
+    // userId: store → DEP_ pattern → Supabase pendingPayments
     let userId = existingByRef.userId || existingByCheckout.userId || null;
     if (!userId) {
       const match = userRef.match(/^DEP_(.+)_(\d{13,})$/);
       if (match) userId = match[1];
     }
-    // If Render restarted and paymentStore is empty, recover from Firestore
+    // If Render restarted and paymentStore is empty, recover from Supabase
     if (!userId && db && userRef) {
       try {
         const pendingDoc = await db.collection('pendingPayments').doc(userRef).get();
@@ -439,11 +425,11 @@ app.post('/api/callback', async (req, res) => {
     }
 
     if (isSuccess && db && userId && amount > 0) {
-      writeBalanceToFirestore(userId, amount, 'MPESA: ' + (mpesaRef || userRef))
+      writeBalanceToSupabase(userId, amount, 'MPESA: ' + (mpesaRef || userRef))
         .then(() => {
           if (userRef) db.collection('pendingPayments').doc(userRef).delete().catch(() => {});
         })
-        .catch(e => console.error('[Firebase] Write failed:', e.message));
+        .catch(e => console.error('[Supabase] Write failed:', e.message));
     } else if (isSuccess && (!userId || amount <= 0)) {
       // Payment succeeded but we can't credit — log everything for manual recovery
       console.error('[Callback] SUCCESS but COULD NOT CREDIT — userId:', userId, '| amount:', amount, '| extRef:', userRef, '| mpesa:', mpesaRef);
@@ -464,7 +450,7 @@ app.get('/game', (req, res) => res.sendFile(path.join(__dirname, 'aviator.html')
 app.get('/',     (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 
 // ── POST /api/referral — credit referrer + new user referral bonuses ──────
-// Runs with Admin SDK so Firestore security rules cannot block cross-user reads/writes.
+// Runs with Admin SDK so Supabase security rules cannot block cross-user reads/writes.
 // Bonus amounts are NOT hardcoded — they are read from siteConfig/storeSettings
 // (editable from the admin dashboard → Store Settings → Referral Settings).
 const REFERRAL_CODE_CHARS  = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -483,7 +469,7 @@ async function getReferralBonuses() {
       referee:  (!isNaN(referee)  && referee  >= 0) ? referee  : fallback.referee,
     };
   } catch (e) {
-    console.warn('[Referral] Failed to read bonuses from Firestore:', e.message);
+    console.warn('[Referral] Failed to read bonuses from Supabase:', e.message);
     return fallback;
   }
 }
@@ -494,9 +480,9 @@ function randomReferralCode(len = 6) {
   return s;
 }
 
-// Generates a code that is provably NOT used by any client document in Firestore
+// Generates a code that is provably NOT used by any client document in Supabase
 async function generateUniqueReferralCode() {
-  if (!db) throw new Error('Firebase not initialized');
+  if (!db) throw new Error('Supabase not initialized');
   for (let attempt = 0; attempt < 25; attempt++) {
     const code = randomReferralCode(6);
     const snap = await db.collection('users').where('referralCode', '==', code).limit(1).get();
@@ -507,7 +493,7 @@ async function generateUniqueReferralCode() {
 
 // Seeds a unique referral code into EVERY client document that doesn't have one
 async function seedAllReferralCodes() {
-  if (!db) { console.warn('[Seed] Skipped — Firebase not initialized'); return 0; }
+  if (!db) { console.warn('[Seed] Skipped — Supabase not initialized'); return 0; }
   try {
     const snap     = await db.collection('users').get();
     let assigned   = 0;
@@ -527,9 +513,9 @@ async function seedAllReferralCodes() {
   }
 }
 
-// Validate a referral code exists in Firestore (used live on the signup form)
+// Validate a referral code exists in Supabase (used live on the signup form)
 app.get('/api/referral/validate', async (req, res) => {
-  if (!db) return res.status(500).json({ success: false, error: 'Firebase not initialized' });
+  if (!db) return res.status(500).json({ success: false, error: 'Supabase not initialized' });
   const norm = String(req.query.code || '').trim().toUpperCase();
   if (!norm) return res.json({ valid: false });
   try {
@@ -542,7 +528,7 @@ app.get('/api/referral/validate', async (req, res) => {
 
 // Ensure a signed-in client has their own unique referral code saved on their doc
 app.post('/api/referral/code', async (req, res) => {
-  if (!db) return res.status(500).json({ success: false, error: 'Firebase not initialized' });
+  if (!db) return res.status(500).json({ success: false, error: 'Supabase not initialized' });
   const { userId } = req.body || {};
   if (!userId) return res.status(400).json({ success: false, error: 'userId is required' });
   try {
@@ -565,7 +551,7 @@ app.post('/api/referral/code', async (req, res) => {
 // bonus (read live from siteConfig/storeSettings, editable in the admin).
 // and makes sure the new client's own shareable code is saved on their doc.
 app.post('/api/referral', async (req, res) => {
-  if (!db) return res.status(500).json({ success: false, error: 'Firebase not initialized' });
+  if (!db) return res.status(500).json({ success: false, error: 'Supabase not initialized' });
 
   const { code, newUserId, newName, newPhone } = req.body || {};
   if (!newUserId) {
@@ -598,7 +584,7 @@ app.post('/api/referral', async (req, res) => {
       });
     }
 
-    // Check Firestore: unknown code → invalid
+    // Check Supabase: unknown code → invalid
     const rq = await db.collection('users')
       .where('referralCode', '==', norm)
       .limit(1)
@@ -623,7 +609,7 @@ app.post('/api/referral', async (req, res) => {
     // retries can never double-credit anyone.
     const referralRef = db.collection('referrals').doc(newUserId);
 
-    // Read the current bonuses from Firestore (admin-adjustable, not hardcoded)
+    // Read the current bonuses from Supabase (admin-adjustable, not hardcoded)
     const bonuses      = await getReferralBonuses();
     const referrerBonus = bonuses.referrer;
     const refereeBonus  = bonuses.referee;
@@ -638,13 +624,13 @@ app.post('/api/referral', async (req, res) => {
       if (dup.exists) return;
 
       tx.update(referrerRef, {
-        balance:        admin.firestore.FieldValue.increment(referrerBonus),
-        referralCount:  admin.firestore.FieldValue.increment(1),
-        referralEarned: admin.firestore.FieldValue.increment(referrerBonus),
+        balance:        sb.FieldValue.increment(referrerBonus),
+        referralCount:  sb.FieldValue.increment(1),
+        referralEarned: sb.FieldValue.increment(referrerBonus),
       });
 
       const newUserUpdate = {
-        balance:    admin.firestore.FieldValue.increment(refereeBonus),
+        balance:    sb.FieldValue.increment(refereeBonus),
         referredBy: norm,
       };
       if (pendingCodeUpdate) newUserUpdate.referralCode = pendingCodeUpdate;
@@ -660,7 +646,7 @@ app.post('/api/referral', async (req, res) => {
         bonus:         refereeBonus,
         referrerBonus: referrerBonus,
         status:        'credited',
-        createdAt:     admin.firestore.FieldValue.serverTimestamp(),
+        createdAt:     sb.FieldValue.serverTimestamp(),
         displayTime:   timeStr,
       });
     });
@@ -677,7 +663,7 @@ app.post('/api/referral', async (req, res) => {
 
 // ── GET /api/referral/check?uid= — how many people a user has referred ────
 app.get('/api/referral/check', async (req, res) => {
-  if (!db) return res.status(500).json({ success: false, error: 'Firebase not initialized' });
+  if (!db) return res.status(500).json({ success: false, error: 'Supabase not initialized' });
   const { uid } = req.query;
   if (!uid) return res.status(400).json({ success: false, error: 'uid is required' });
   try {
@@ -707,5 +693,5 @@ setTimeout(() => { seedAllReferralCodes(); }, 5000);
 app.listen(PORT, () => {
   console.log('[Server] Running on port', PORT);
   console.log('[Server] PayHero:', PAYHERO_AUTH_TOKEN ? 'Configured' : 'MISSING AUTH TOKEN');
-  console.log('[Server] Firebase:', db ? 'Connected' : 'NOT connected');
+  console.log('[Server] Supabase:', db ? 'Connected' : 'NOT connected');
 });
