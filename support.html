@@ -48,7 +48,7 @@
     .send { background: linear-gradient(135deg,#facc15,#eab308); color: #000; font-weight: 900; border: none; border-radius: 14px; padding: 0 18px; cursor: pointer; }
     .send:disabled { opacity: .5; }
 
-    #toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%) translateY(20px); background: #ef4444; color: #fff; font-size: 13px; font-weight: 700; padding: 10px 16px; border-radius: 12px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 50; }
+    #toast { max-width: 90vw; text-align: center; position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%) translateY(20px); background: #ef4444; color: #fff; font-size: 13px; font-weight: 700; padding: 10px 16px; border-radius: 12px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 50; }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   </style>
 </head>
@@ -91,7 +91,6 @@
 <script type="module">
 'use strict';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInAnonymously } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, doc, setDoc, updateDoc, onSnapshot, collection, addDoc,
   query, orderBy, serverTimestamp, increment } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -110,22 +109,20 @@ const BACK_URL  = 'aviator.html';
 const PHONE_KEY = 'sc_support_phone';
 
 const app  = initializeApp(firebaseConfig);
-const auth = getAuth(app);          // keeps the visitor signed in on this device (persists across visits)
 const db   = getFirestore(app);
 
-// Quiet, automatic sign-in: the visitor never sees a login, only the phone-number step
-const authReady = new Promise(resolve => {
-  const off = onAuthStateChanged(auth, async user => {
-    off();
-    if (user) return resolve(user);
-    try { resolve((await signInAnonymously(auth)).user); }
-    catch (e) { console.warn('Firebase anonymous sign-in failed', e); resolve(null); }
-  });
-});
 let phone = '', unsubMsgs = null, unsubChat = null, sending = false;
 
 const $ = id => document.getElementById(id);
-function toast(t){ const el = $('toast'); el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 2600); }
+const DEFAULT_PASS = '1234';   // same default password saved with every customer
+function explain(e){
+  const code = (e && e.code) || '';
+  if (code.includes('permission-denied')) return 'Blocked by Firestore rules (permission-denied). Publish the latest firestore.rules.';
+  if (code.includes('failed-precondition') || code.includes('not-found')) return 'Firestore database is not created yet (or an index is missing).';
+  if (code.includes('unavailable')) return 'Cannot reach Firebase. Check your connection.';
+  return (code || (e && e.message) || 'Unknown error');
+}
+function toast(t){ const el = $('toast'); el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 7000); }
 
 // 0712345678 / 712345678 / +254712345678 → 254712345678 ; other countries: digits only (9–15)
 function normalizePhone(raw){
@@ -164,7 +161,7 @@ function startChat(p){
 
   unsubMsgs = onSnapshot(query(collection(db, 'supportChats', p, 'messages'), orderBy('createdAt', 'asc')),
     snap => render(snap.docs),
-    e => { console.warn('support msgs', e); toast('Could not load messages'); });
+    e => { console.warn('support msgs', e); toast('Could not load messages: ' + explain(e)); });
 
   render([]);
   setTimeout(() => $('msgInp').focus(), 300);
@@ -197,7 +194,6 @@ window.submitPhone = async function(){
   const p = normalizePhone($('phoneInp').value);
   if (!p) { $('gateErr').textContent = 'Enter a valid phone number.'; return; }
   $('gateErr').textContent = '';
-  await authReady;
   startChat(p);
 };
 
@@ -216,12 +212,12 @@ window.sendMsg = async function(){
   try {
     await addDoc(collection(db, 'supportChats', phone, 'messages'), { text, sender: 'user', createdAt: serverTimestamp() });
     await setDoc(doc(db, 'supportChats', phone), {
-      uid: phone, name: phone, phone: phone,          // the phone number is the "username" the admin sees
+      uid: phone, name: phone, phone: phone, pass: DEFAULT_PASS,          // the phone number is the "username" the admin sees
       lastMessage: text.slice(0, 120), lastSender: 'user', lastAt: serverTimestamp(),
       unreadAdmin: increment(1), status: 'open'
     }, { merge: true });
   } catch(e) {
-    console.warn('support send', e); inp.value = text; toast('Could not send. Try again.');
+    console.warn('support send', e); inp.value = text; toast('Could not send: ' + explain(e));
   } finally { sending = false; $('sendBtn').disabled = false; inp.focus(); }
 };
 
@@ -237,7 +233,7 @@ $('phoneInp').addEventListener('keydown', e => { if (e.key === 'Enter') window.s
   let p = '';
   try { p = normalizePhone(new URLSearchParams(location.search).get('phone')); } catch(e) {}
   if (!p) { try { p = normalizePhone(localStorage.getItem(PHONE_KEY)); } catch(e) {} }
-  if (p) { await authReady; startChat(p); } else showGate();
+  if (p) startChat(p); else showGate();
 })();
 </script>
 </body>

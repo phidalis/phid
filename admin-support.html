@@ -269,7 +269,7 @@ window.openSupThread = function(uid){
       return '<div style="display:flex;flex-direction:column;align-items:' + (m.sender === 'admin' ? 'flex-end' : 'flex-start') + ';"><div class="sup-b ' + (m.sender === 'admin' ? 'admin' : 'user') + '">' + escHtml(m.text || '') + '</div><div class="sup-t">' + escHtml(supTime(m.createdAt)) + '</div></div>';
     }).join('') || '<div class="empty-state">No messages</div>';
     box.scrollTop = box.scrollHeight;
-  }, err => toast('❌ ' + err.message));
+  }, err => toast('❌ ' + (err.code === 'permission-denied' ? 'Blocked by Firestore rules — publish the latest firestore.rules' : err.message)));
   if ((c.unreadAdmin || 0) > 0) supMarkRead(uid);
   setTimeout(() => { const r = $('supReply'); if (r) r.focus(); }, 200);
 };
