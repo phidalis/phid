@@ -215,6 +215,18 @@ async function selectRows(ref) {
   return out;
 }
 
+// Serialise writes per row inside this tab so parallel updateDoc() calls (balance + transaction + stats)
+// run one after another instead of racing each other.
+const _rowQueues = new Map();
+function queueRowWrite(key, fn) {
+  const prev = _rowQueues.get(key) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  _rowQueues.set(key, tail);
+  tail.then(() => { if (_rowQueues.get(key) === tail) _rowQueues.delete(key); });
+  return run;
+}
+
 async function upsertRow(ref, data) {
   const row = {
     id: String(ref.id),
@@ -256,20 +268,36 @@ export function doc(db, ...args) {
       }
       await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, sanitize(next));
     },
-    update: async fields => {
-      const rows = await selectRows({ table: p.table, parentId: p.parentId, id: p.id });
-      const current = rows[0] ? hydrate(rows[0].data, null) : {};
-      const next = { ...current };
-      for (const key of Object.keys(fields)) {
-        const value = fields[key];
-        if (isSentinel(value)) {
-          setPath(next, key, resolveSentinel(getPath(next, key), value));
-        } else {
-          setPath(next, key, sanitize(value));
+    update: fields => queueRowWrite(p.table + '/' + (p.parentId || '') + '/' + p.id, async () => {
+      // Read-modify-write with optimistic locking: the write only lands if nobody else
+      // changed the row since we read it; otherwise re-read and re-apply (increment/arrayUnion
+      // are recomputed on the fresh data, so no win/stake/transaction is ever lost).
+      for (let attempt = 0; attempt < 8; attempt++) {
+        let rq = supabase.from(p.table).select('id,parent_id,data,updated_at').eq('id', String(p.id));
+        if (p.parentId !== null && p.parentId !== undefined) rq = rq.eq('parent_id', String(p.parentId));
+        const { data: found, error: rErr } = await rq;
+        if (rErr) throw rErr;
+        const row = found && found[0];
+        const current = row ? hydrate(row.data, null) : {};
+        const next = { ...current };
+        for (const key of Object.keys(fields)) {
+          const value = fields[key];
+          if (isSentinel(value)) setPath(next, key, resolveSentinel(getPath(next, key), value));
+          else setPath(next, key, sanitize(value));
         }
+        if (!row) { await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, next); return; }
+        let wq = supabase.from(p.table)
+          .update({ data: dehydrate(next), updated_at: new Date().toISOString() })
+          .eq('id', String(p.id))
+          .eq('updated_at', row.updated_at);
+        if (p.parentId !== null && p.parentId !== undefined) wq = wq.eq('parent_id', String(p.parentId));
+        const { data: hit, error } = await wq.select('id');
+        if (error) throw error;
+        if (hit && hit.length) return;
+        await new Promise(r => setTimeout(r, 25 + Math.random() * 75));
       }
-      await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, next);
-    },
+      throw new Error('update conflict: too many concurrent writes on ' + p.table + '/' + p.id);
+    }),
     delete: async () => {
       let q = supabase.from(p.table).delete().eq('id', String(p.id));
       if (p.parentId !== null) q = q.eq('parent_id', String(p.parentId));
