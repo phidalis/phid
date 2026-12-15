@@ -1579,7 +1579,7 @@ onAuthStateChanged(auth, async user => {
     // Only auto-redirect if we are NOT in the middle of doSignup()
     // doSignup() handles its own redirect after the Supabase write completes.
     // We detect this by checking a flag set at the start of doSignup().
-    if (!window._signingUp) {
+    if (!window._signingUp && !new URLSearchParams(location.search).has('out')) {
       persistPendingFbPicks();
       window.location.href = 'aviator.html';
     }

@@ -444,9 +444,30 @@ function makeUser(uid, email) {
   };
 }
 
+function readRawSession() {
+  try { const v = localStorage.getItem(SESSION_KEY); if (v) return v; } catch (e) {}
+  try { const v = sessionStorage.getItem(SESSION_KEY); if (v) return v; } catch (e) {}
+  try {
+    const m = document.cookie.match(new RegExp('(?:^|; )' + SESSION_KEY + '=([^;]*)'));
+    if (m) return decodeURIComponent(m[1]);
+  } catch (e) {}
+  return null;
+}
+
+function writeRawSession(value) {
+  // value === null clears the session everywhere
+  try { value === null ? localStorage.removeItem(SESSION_KEY) : localStorage.setItem(SESSION_KEY, value); } catch (e) {}
+  try { value === null ? sessionStorage.removeItem(SESSION_KEY) : sessionStorage.setItem(SESSION_KEY, value); } catch (e) {}
+  try {
+    document.cookie = value === null
+      ? SESSION_KEY + '=; path=/; max-age=0; SameSite=Lax'
+      : SESSION_KEY + '=' + encodeURIComponent(value) + '; path=/; max-age=2592000; SameSite=Lax';
+  } catch (e) {}
+}
+
 function readSession() {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = readRawSession();
     if (!raw) return null;
     const s = JSON.parse(raw);
     return s && s.uid ? makeUser(s.uid, s.email) : null;
@@ -459,10 +480,7 @@ let currentUser = readSession();
 
 function setSession(user) {
   currentUser = user;
-  try {
-    if (user) localStorage.setItem(SESSION_KEY, JSON.stringify({ uid: user.uid, email: user.email }));
-    else localStorage.removeItem(SESSION_KEY);
-  } catch (e) {}
+  writeRawSession(user ? JSON.stringify({ uid: user.uid, email: user.email }) : null);
   for (const fn of Array.from(listeners)) {
     try { fn(currentUser); } catch (e) { console.warn('[Auth] listener error:', e.message); }
   }
