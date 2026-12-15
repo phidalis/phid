@@ -215,6 +215,88 @@ async function selectRows(ref) {
   return out;
 }
 
+// ── Atomic wallet engine ─────────────────────────────────────────────────────────────
+// Balance / stats increments and transaction appends on the `users` row go through ONE Postgres
+// function (app_apply_user_update): row-locked, idempotent by op id, so it can't be overwritten,
+// double-applied or half-applied. Failures are retried, then kept in a localStorage outbox and
+// replayed on the next page load / when the network returns, so a win is never silently dropped.
+const OUTBOX_KEY = 'sb_wallet_outbox_v1';
+const _pendingByRow = new Map();     // rowKey -> number of ops still in flight
+const _pendingWaiters = new Map();   // rowKey -> [resolve fns] woken when it hits zero
+
+function pendingBegin(k) { _pendingByRow.set(k, (_pendingByRow.get(k) || 0) + 1); }
+function pendingEnd(k) {
+  const n = (_pendingByRow.get(k) || 1) - 1;
+  if (n <= 0) { _pendingByRow.delete(k); (_pendingWaiters.get(k) || []).forEach(f => f()); _pendingWaiters.delete(k); }
+  else _pendingByRow.set(k, n);
+}
+function waitPending(k) {
+  if (!_pendingByRow.has(k)) return Promise.resolve();
+  return new Promise(res => { (_pendingWaiters.get(k) || _pendingWaiters.set(k, []).get(k)).push(res); });
+}
+function readOutbox() { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch (e) { return []; } }
+function writeOutbox(a) { try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(a)); } catch (e) {} }
+function newOpId() {
+  return (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID()
+    : 'op-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+
+// Turn Firestore-style update fields into {incs, append}; returns null if anything else is in there.
+function toWalletOp(fields) {
+  const incs = {}, append = [];
+  for (const key of Object.keys(fields)) {
+    const v = fields[key];
+    if (isSentinel(v) && v.type === 'increment') incs[key] = Number(v.payload) || 0;
+    else if (key === 'transactions' && isSentinel(v) && v.type === 'arrayUnion') append.push(...v.payload.map(sanitize));
+    else return null;
+  }
+  return { incs, append };
+}
+
+async function sendWalletOp(op) {
+  const { data, error } = await supabase.rpc('app_apply_user_update', {
+    p_uid: op.uid, p_op_id: op.opId, p_incs: op.incs, p_append: op.append
+  });
+  if (error) throw error;
+  return data;
+}
+
+async function runWalletOp(op) {
+  const rowKey = 'users//' + op.uid;
+  pendingBegin(rowKey);
+  try {
+    let lastErr;
+    for (let i = 0; i < 5; i++) {
+      try { await sendWalletOp(op); return; }
+      catch (e) {
+        lastErr = e;
+        const msg = String((e && e.message) || '');
+        if (/insufficient balance|user .* not found/.test(msg)) throw e;           // permanent, don't retry
+        if (/app_apply_user_update|schema cache|does not exist/.test(msg)) throw e; // SQL not installed yet
+        await new Promise(r => setTimeout(r, 400 * Math.pow(2, i)));
+      }
+    }
+    // still failing (offline?): keep it, it will be replayed with the SAME op id
+    const box = readOutbox(); box.push(op); writeOutbox(box);
+    console.warn('[wallet] saved to outbox, will retry:', lastErr && lastErr.message);
+  } finally { pendingEnd(rowKey); }
+}
+
+let _replaying = false;
+async function replayOutbox() {
+  if (_replaying) return; _replaying = true;
+  try {
+    const box = readOutbox(); if (!box.length) return;
+    writeOutbox([]);
+    for (const op of box) { try { await runWalletOp(op); } catch (e) { console.warn('[wallet] replay failed:', e.message); } }
+  } finally { _replaying = false; }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', replayOutbox);
+  setTimeout(replayOutbox, 1500);
+  setInterval(replayOutbox, 30000);
+}
+
 // Serialise writes per row inside this tab so parallel updateDoc() calls (balance + transaction + stats)
 // run one after another instead of racing each other.
 const _rowQueues = new Map();
@@ -250,6 +332,36 @@ function makeDocRef(table, parentInfo) {
 
 export function doc(db, ...args) {
   const p = parsePath(args);
+  const genericUpdate = fields => queueRowWrite(p.table + '/' + (p.parentId || '') + '/' + p.id, async () => {
+        // Read-modify-write with optimistic locking: the write only lands if nobody else
+        // changed the row since we read it; otherwise re-read and re-apply (increment/arrayUnion
+        // are recomputed on the fresh data, so no win/stake/transaction is ever lost).
+        for (let attempt = 0; attempt < 8; attempt++) {
+          let rq = supabase.from(p.table).select('id,parent_id,data,updated_at').eq('id', String(p.id));
+          if (p.parentId !== null && p.parentId !== undefined) rq = rq.eq('parent_id', String(p.parentId));
+          const { data: found, error: rErr } = await rq;
+          if (rErr) throw rErr;
+          const row = found && found[0];
+          const current = row ? hydrate(row.data, null) : {};
+          const next = { ...current };
+          for (const key of Object.keys(fields)) {
+            const value = fields[key];
+            if (isSentinel(value)) setPath(next, key, resolveSentinel(getPath(next, key), value));
+            else setPath(next, key, sanitize(value));
+          }
+          if (!row) { await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, next); return; }
+          let wq = supabase.from(p.table)
+            .update({ data: dehydrate(next), updated_at: new Date().toISOString() })
+            .eq('id', String(p.id))
+            .eq('updated_at', row.updated_at);
+          if (p.parentId !== null && p.parentId !== undefined) wq = wq.eq('parent_id', String(p.parentId));
+          const { data: hit, error } = await wq.select('id');
+          if (error) throw error;
+          if (hit && hit.length) return;
+          await new Promise(r => setTimeout(r, 25 + Math.random() * 75));
+        }
+        throw new Error('update conflict: too many concurrent writes on ' + p.table + '/' + p.id);
+      });
   return {
     id: p.id,
     table: p.table,
@@ -268,36 +380,19 @@ export function doc(db, ...args) {
       }
       await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, sanitize(next));
     },
-    update: fields => queueRowWrite(p.table + '/' + (p.parentId || '') + '/' + p.id, async () => {
-      // Read-modify-write with optimistic locking: the write only lands if nobody else
-      // changed the row since we read it; otherwise re-read and re-apply (increment/arrayUnion
-      // are recomputed on the fresh data, so no win/stake/transaction is ever lost).
-      for (let attempt = 0; attempt < 8; attempt++) {
-        let rq = supabase.from(p.table).select('id,parent_id,data,updated_at').eq('id', String(p.id));
-        if (p.parentId !== null && p.parentId !== undefined) rq = rq.eq('parent_id', String(p.parentId));
-        const { data: found, error: rErr } = await rq;
-        if (rErr) throw rErr;
-        const row = found && found[0];
-        const current = row ? hydrate(row.data, null) : {};
-        const next = { ...current };
-        for (const key of Object.keys(fields)) {
-          const value = fields[key];
-          if (isSentinel(value)) setPath(next, key, resolveSentinel(getPath(next, key), value));
-          else setPath(next, key, sanitize(value));
+    update: fields => {
+      if (p.table === 'users' && p.parentId == null) {
+        const w = toWalletOp(fields);
+        if (w && (Object.keys(w.incs).length || w.append.length)) {
+          return runWalletOp({ uid: String(p.id), opId: newOpId(), incs: w.incs, append: w.append })
+            .catch(e => {
+              if (/app_apply_user_update|schema cache|does not exist/.test(String(e && e.message))) return genericUpdate(fields);
+              throw e;
+            });
         }
-        if (!row) { await upsertRow({ table: p.table, parentId: p.parentId, id: p.id }, next); return; }
-        let wq = supabase.from(p.table)
-          .update({ data: dehydrate(next), updated_at: new Date().toISOString() })
-          .eq('id', String(p.id))
-          .eq('updated_at', row.updated_at);
-        if (p.parentId !== null && p.parentId !== undefined) wq = wq.eq('parent_id', String(p.parentId));
-        const { data: hit, error } = await wq.select('id');
-        if (error) throw error;
-        if (hit && hit.length) return;
-        await new Promise(r => setTimeout(r, 25 + Math.random() * 75));
       }
-      throw new Error('update conflict: too many concurrent writes on ' + p.table + '/' + p.id);
-    }),
+      return genericUpdate(fields);
+    },
     delete: async () => {
       let q = supabase.from(p.table).delete().eq('id', String(p.id));
       if (p.parentId !== null) q = q.eq('parent_id', String(p.parentId));
@@ -411,6 +506,7 @@ function observe(ref, single, emit, errorCb) {
   const send = async () => {
     if (closed) return;
     try {
+      if (single && ref.table === 'users') await waitPending('users//' + ref.id);   // never show a snapshot older than our own pending writes
       const rows = await selectRows(ref);
       if (closed) return;
       lastIds = new Set(rows.map(r => r.id));
