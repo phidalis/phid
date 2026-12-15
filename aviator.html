@@ -1207,7 +1207,8 @@
 <script type="module">
 'use strict';
 const BACKEND_URL="https://sportybet-jjiu.onrender.com";
-import{initializeApp,getAuth,signOut,updatePassword,onAuthStateChanged,getDb,doc,getDoc,setDoc,updateDoc,deleteDoc,arrayUnion,increment,serverTimestamp,onSnapshot,collection,addDoc,getDocs,query,where,orderBy,runTransaction}from'./supabase-compat.js';
+import{initializeApp,getAuth,signOut,updatePassword,onAuthStateChanged,getDb,doc,getDoc,setDoc,updateDoc,deleteDoc,arrayUnion,increment,serverTimestamp,onSnapshot,collection,addDoc,getDocs,query,where,orderBy,runTransaction,setDocIf,updateDocIfUnchanged,setBackgroundPause}from'./supabase-compat.js';
+setBackgroundPause(true);   // hidden tabs close their realtime listeners (the round queue is exempt)
 const sbApp=initializeApp();const auth=getAuth(sbApp);const db=getDb(sbApp);
 let USER=null,userData=null,balance=0,crashHist=[2.30,2.28,1.74,2.29,28.70,1.05,4.10,93.31],unsubUser=null;
 let storeConfig={depositsEnabled:true,minDeposit:100,maxDeposit:100000,withdrawalsEnabled:true,minWithdrawal:200,maxWithdrawal:50000,withdrawLockAmount:500,minBet:50,referrerBonus:20,refereeBonus:20};
@@ -1231,13 +1232,14 @@ let unsubStore=null;
 let betslipSelections=[],sportsBets=[];
 
 // ── REAL FOOTBALL GAMES FROM FIRESTORE ──────────────────────────────────
-let fbFootballGames=[]; window.fbFootballGames=[]; let fbFootListener=null; let fbMyFootBets=[];
+let _fbGamesLoaded=false; let fbFootballGames=[]; window.fbFootballGames=[]; let fbFootListener=null; let fbMyFootBets=[];
 let fbCategories=[]; let fbCatListener=null;
 
 function startFootballGamesListener(){
   if(fbFootListener)return;
   fbFootListener=onSnapshot(collection(db,'footballGames'),snap=>{
     fbFootballGames=snap.docs.map(d=>({id:d.id,...d.data()})); window.fbFootballGames=fbFootballGames;
+    if(!_fbGamesLoaded){_fbGamesLoaded=true;if(_lifecycleTimer)runGameLifecycleTick();}   // first catch-up tick once the games have arrived
     // Update sports and live screens when games change
     if(document.getElementById('sportsScreen').classList.contains('active')) renderGames();
     if(document.getElementById('liveScreen').classList.contains('active')) renderLiveGames();
@@ -2752,14 +2754,20 @@ async function publishNextRound(){
     const roundId='av_'+bettingStart+'_'+Math.floor(Math.random()*99999);
     const crash=generateCrashAt();
     // the local snapshot fires immediately; the timeout only stops us waiting forever for the server ack
+    const roundDoc={roundId,crashAt:crash,bettingStart,roundStart:0,publishedBy:'aviator'};
+    const qRef=doc(db,'gameRounds','queue');
+    // Only ONE client can replace the round that is currently in the database. Everyone else's write
+    // matches nothing, changes nothing and costs no realtime messages (they just follow the new round).
+    const publish=async()=>{
+      if(_latestQueueId){
+        try{ return await setDocIf(qRef,{roundId:_latestQueueId},roundDoc); }
+        catch(e){ console.warn('[aviator] conditional publish unavailable, using plain write:',e&&e.message); }
+      }
+      await setDoc(qRef,roundDoc);
+      return true;
+    };
     await Promise.race([
-      setDoc(doc(db,'gameRounds','queue'),{
-        roundId,
-        crashAt:crash,
-        bettingStart,
-        roundStart:0,
-        publishedBy:'aviator',
-      }),
+      publish(),
       new Promise((_,rej)=>setTimeout(()=>rej(new Error('publish timed out')),6000))
     ]);
   }catch(e){
@@ -2807,71 +2815,77 @@ const _HT_END_MS   = 60 * 60 * 1000;   // 60 min in ms (45 + 15 HT)
 const _FT_MS       = 105 * 60 * 1000;  // 105 min in ms (full time)
 
 let _lifecycleTimer = null;
+let _lifecycleBusy = false;
 
+// What (if anything) must change for this game right now. Pure function of the game + wall clock.
+function _lifecycleAction(game, now) {
+  const kts = game.kickoffTs;
+  if (!kts) return null;
+  const elapsed = now - kts; // ms since real kickoff time
+
+  // 1. Auto-start: upcoming game whose kickoff wall-clock has arrived
+  if (game.status === 'upcoming' && elapsed >= 0) {
+    return { fields: { status: 'live', half: 1, halfTime: false,
+      minute: Math.min(45, Math.floor(elapsed / 60000)), endTs: kts + _FT_MS } };
+  }
+  if (game.status !== 'live') return null;
+  // 2. Full-time — 105 real minutes have passed since kickoff
+  if (elapsed >= _FT_MS) return { del: true };
+  // 3. Half-time — 45 real minutes since kickoff, not yet in HT
+  if (elapsed >= _HT_START_MS && elapsed < _HT_END_MS && !game.halfTime) {
+    return { fields: { halfTime: true, half: 1, minute: 45, betslipLocked: true } };
+  }
+  // 4. 2nd half — 60 real minutes since kickoff (45 played + 15 HT break)
+  if (elapsed >= _HT_END_MS && elapsed < _FT_MS && game.halfTime === true) {
+    const min2 = Math.min(90, 45 + Math.floor((elapsed - _HT_END_MS) / 60000));
+    return { fields: { halfTime: false, half: 2, minute: min2, betslipLocked: false } };
+  }
+  // 5. Tick the minute counter during active play (no state change)
+  if (!game.halfTime) {
+    const liveMin = game.half === 2
+      ? Math.min(90, 45 + Math.floor((elapsed - _HT_END_MS) / 60000))
+      : Math.min(45, Math.floor(elapsed / 60000));
+    if (liveMin !== game.minute) return { fields: { minute: liveMin } };
+  }
+  return null;
+}
+
+function _lifecyclePlan(now) {
+  const out = [];
+  for (const g of (window.fbFootballGames || [])) {
+    const act = _lifecycleAction(g, now);
+    if (act) out.push({ id: g.id, act });
+  }
+  return out;
+}
+
+// Every player's browser runs this, so it must stay cheap:
+//  - it reads the games the listener already holds (no table download),
+//  - it does nothing at all unless a change is actually due,
+//  - it waits a random 0-8s and re-checks, so most clients find the work already done,
+//  - the write itself only succeeds if the game row is still unchanged since it was read,
+//    so even clients that race each other produce exactly one database change.
 async function runGameLifecycleTick() {
-  if (!USER || !db) return;
-  const now = Date.now();
-  let snap;
-  try { snap = await getDocs(collection(db, 'footballGames')); }
-  catch (e) { return; }
-
-  for (const docSnap of snap.docs) {
-    const game    = docSnap.data();
-    const gameId  = docSnap.id;
-    const kts     = game.kickoffTs;
-    if (!kts) continue;
-    const elapsed = now - kts; // ms since real kickoff time
-
-    // 1. Auto-start: upcoming game whose kickoff wall-clock has arrived
-    if (game.status === 'upcoming' && elapsed >= 0) {
+  if (!USER || !db || !_fbGamesLoaded || _lifecycleBusy || document.hidden) return;
+  if (!_lifecyclePlan(Date.now()).length) return;
+  _lifecycleBusy = true;
+  try {
+    await new Promise(r => setTimeout(r, Math.random() * 8000));
+    if (!USER || document.hidden) return;
+    for (const { id, act } of _lifecyclePlan(Date.now())) {
       try {
-        await updateDoc(doc(db, 'footballGames', gameId), {
-          status: 'live', half: 1, halfTime: false,
-          minute: Math.min(45, Math.floor(elapsed / 60000)),
-          endTs:  kts + _FT_MS,
-        });
-      } catch(e) {}
-      continue;
+        if (act.del) {
+          await deleteDoc(doc(db, 'footballGames', id));
+        } else {
+          await updateDocIfUnchanged(doc(db, 'footballGames', id), g => {
+            const fresh = _lifecycleAction(g, Date.now());
+            return fresh && fresh.fields ? fresh.fields : null;
+          });
+        }
+      } catch (e) {}
     }
-
-    if (game.status !== 'live') continue;
-
-    // 2. Full-time — 105 real minutes have passed since kickoff
-    if (elapsed >= _FT_MS) {
-      try { await deleteDoc(doc(db, 'footballGames', gameId)); } catch(e) {}
-      continue;
-    }
-
-    // 3. Half-time — 45 real minutes since kickoff, not yet in HT
-    if (elapsed >= _HT_START_MS && elapsed < _HT_END_MS && !game.halfTime) {
-      try {
-        await updateDoc(doc(db, 'footballGames', gameId), {
-          halfTime: true, half: 1, minute: 45, betslipLocked: true,
-        });
-      } catch(e) {}
-      continue;
-    }
-
-    // 4. 2nd half — 60 real minutes since kickoff (45 played + 15 HT break)
-    if (elapsed >= _HT_END_MS && elapsed < _FT_MS && game.halfTime === true) {
-      const min2 = Math.min(90, 45 + Math.floor((elapsed - _HT_END_MS) / 60000));
-      try {
-        await updateDoc(doc(db, 'footballGames', gameId), {
-          halfTime: false, half: 2, minute: min2, betslipLocked: false,
-        });
-      } catch(e) {}
-      continue;
-    }
-
-    // 5. Tick the minute counter during active play (no state change)
-    if (!game.halfTime) {
-      const liveMin = game.half === 2
-        ? Math.min(90, 45 + Math.floor((elapsed - _HT_END_MS) / 60000))
-        : Math.min(45, Math.floor(elapsed / 60000));
-      if (liveMin !== game.minute) {
-        try { await updateDoc(doc(db, 'footballGames', gameId), { minute: liveMin }); } catch(e) {}
-      }
-    }
+  } finally {
+    _lifecycleBusy = false;
   }
 }
 

@@ -1984,7 +1984,7 @@
 import { initializeApp, getAuth, signOut, onAuthStateChanged,
   getDb, doc, getDoc, setDoc, deleteDoc, updateDoc, onSnapshot,
   collection, getDocs, addDoc, query, where, orderBy, serverTimestamp, writeBatch,
-  increment, arrayUnion, supabase } from './supabase-compat.js';
+  increment, arrayUnion, supabase, getDocsFields } from './supabase-compat.js';
 
 const sbApp = initializeApp();
 const auth  = getAuth(sbApp);
@@ -2336,7 +2336,9 @@ function jsq(v) { return escHtml(JSON.stringify(String(v == null ? '' : v))); }
 async function loadPlayers() {
   const listEl = document.getElementById('playersList');
   try {
-    const snap = await getDocs(collection(db, 'users'));
+    // Only the columns this table shows — not every player's whole row (transactions arrays etc.)
+    const snap = await getDocsFields(collection(db, 'users'),
+      ['name', 'email', 'phone', 'phoneNumber', 'balance', 'stats.deposited', 'status', 'createdAt']);
     const arr = [];
     snap.forEach(d => {
       const data = d.data() || {};
@@ -4934,7 +4936,8 @@ window.seedReferralCodes = async function() {
   const btn = document.getElementById('seedRefBtn');
   btn.disabled = true; btn.textContent = '⏳ Seeding…';
   try {
-    const snap = await getDocs(collection(db,'users'));
+    // Only the fields the seeding logic looks at
+    const snap = await getDocsFields(collection(db,'users'), ['name', 'referralCode', 'referralCount', 'referralEarned']);
     let assigned = 0, patched = 0, alreadyHad = 0, failed = 0;
     for (const d of snap.docs) {
       const data = d.data();

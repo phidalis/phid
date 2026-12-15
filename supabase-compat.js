@@ -443,20 +443,135 @@ function observe(ref, single, emit, errorCb) {
   const base = { schema: 'public', table: ref.table };
   const withFilter = ev => (filter ? { ...base, event: ev, filter } : { ...base, event: ev });
 
-  const channel = supabase.channel(`app-listener-${++channelCounter}`);
-  channel.on('postgres_changes', withFilter('INSERT'), onUpsert);
-  channel.on('postgres_changes', withFilter('UPDATE'), onUpsert);
-  channel.on('postgres_changes', { ...base, event: 'DELETE' }, onDelete);
-  channel.subscribe(status => {
-    if (status === 'CHANNEL_ERROR' && errorCb) errorCb(new Error('Supabase realtime channel error'));
-  });
+  let channel = null;
+  let paused = false;
+  const subscribe = () => {
+    if (channel || closed) return;
+    const ch = supabase.channel(`app-listener-${++channelCounter}`);
+    ch.on('postgres_changes', withFilter('INSERT'), onUpsert);
+    ch.on('postgres_changes', withFilter('UPDATE'), onUpsert);
+    ch.on('postgres_changes', { ...base, event: 'DELETE' }, onDelete);
+    ch.subscribe(status => {
+      if (status === 'CHANNEL_ERROR' && errorCb) errorCb(new Error('Supabase realtime channel error'));
+    });
+    channel = ch;
+  };
+  const dropChannel = () => {
+    if (!channel) return;
+    const ch = channel; channel = null;
+    supabase.removeChannel(ch);
+  };
+
+  // Background-tab pausing (opt-in, see setBackgroundPause): a hidden tab closes its channel so it
+  // stops receiving messages; coming back to the tab refetches once and resubscribes.
+  const controller = {
+    pause() {
+      if (closed || paused || !pausable) return;
+      paused = true;
+      clearTimeout(timer); timer = null;
+      dropChannel();
+    },
+    resume() {
+      if (closed || !paused) return;
+      paused = false;
+      subscribe();
+      send();
+    }
+  };
+  const pausable = !BG_KEEP.has(ref.table);
+  if (pausable) bgControllers.add(controller);
+
+  if (pausable && bgEnabled && bgPausedNow) paused = true;   // created while the tab is already in the background
+  else subscribe();
 
   return () => {
     if (closed) return;
     closed = true;
     clearTimeout(timer);
-    supabase.removeChannel(channel);
+    bgControllers.delete(controller);
+    dropChannel();
   };
+}
+
+// ── Opt-in: pause realtime listeners while the tab is in the background ──
+// Off by default so the admin dashboard keeps its live notifications. Players' pages turn it on.
+// Tables in BG_KEEP (the Aviator round queue) are never paused.
+const BG_KEEP = new Set(['gameRounds']);
+const BG_GRACE_MS = 30000;          // brief tab switches don't cause a pause/refetch cycle
+const bgControllers = new Set();
+let bgEnabled = false, bgPausedNow = false, bgTimer = null, bgBound = false;
+
+function onVisibility() {
+  if (!bgEnabled) return;
+  clearTimeout(bgTimer);
+  if (document.hidden) {
+    bgTimer = setTimeout(() => {
+      if (!document.hidden) return;
+      bgPausedNow = true;
+      for (const c of Array.from(bgControllers)) c.pause();
+    }, BG_GRACE_MS);
+  } else if (bgPausedNow) {
+    bgPausedNow = false;
+    for (const c of Array.from(bgControllers)) c.resume();
+  }
+}
+
+export function setBackgroundPause(enabled) {
+  bgEnabled = !!enabled;
+  if (!bgEnabled) {
+    clearTimeout(bgTimer);
+    if (bgPausedNow) { bgPausedNow = false; for (const c of Array.from(bgControllers)) c.resume(); }
+    return;
+  }
+  if (!bgBound && typeof document !== 'undefined' && document.addEventListener) {
+    bgBound = true;
+    document.addEventListener('visibilitychange', onVisibility);
+  }
+}
+
+// ── Atomic conditional writes (one winner, losers write nothing and cause no realtime traffic) ──
+function condFilters(q, ref, conds) {
+  if (ref.parentId !== null && ref.parentId !== undefined) q = q.eq('parent_id', String(ref.parentId));
+  for (const [field, value] of Object.entries(conds || {})) {
+    if (!pushableWhere({ type: 'where', op: '==', field, value })) throw new Error('unsupported condition: ' + field);
+    q = q.eq(whereColumn(field), String(value));
+  }
+  return q;
+}
+
+// Replace the document only if every field in `conds` still has the given value. Returns true if written.
+export async function setDocIf(ref, conds, data) {
+  let q = supabase.from(ref.table)
+    .update({ data: dehydrate(sanitize(data)), updated_at: new Date().toISOString() })
+    .eq('id', String(ref.id));
+  q = condFilters(q, ref, conds);
+  const { data: hit, error } = await q.select('id');
+  if (error) throw error;
+  return !!(hit && hit.length);
+}
+
+// Read the document, let compute(data) return the fields to change (or null for "nothing to do"),
+// and write them only if nobody modified the row in between. Returns true if written.
+export async function updateDocIfUnchanged(ref, compute) {
+  let rq = supabase.from(ref.table).select('id,parent_id,data,updated_at').eq('id', String(ref.id));
+  if (ref.parentId !== null && ref.parentId !== undefined) rq = rq.eq('parent_id', String(ref.parentId));
+  const { data: rows, error: rErr } = await rq;
+  if (rErr) throw rErr;
+  const row = rows && rows[0];
+  if (!row) return false;
+  const current = hydrate(row.data, null);
+  const fields = compute(current);
+  if (!fields) return false;
+  const next = { ...current };
+  for (const key of Object.keys(fields)) setPath(next, key, sanitize(fields[key]));
+  let wq = supabase.from(ref.table)
+    .update({ data: dehydrate(next), updated_at: new Date().toISOString() })
+    .eq('id', String(ref.id))
+    .eq('updated_at', row.updated_at);
+  if (ref.parentId !== null && ref.parentId !== undefined) wq = wq.eq('parent_id', String(ref.parentId));
+  const { data: hit, error } = await wq.select('id');
+  if (error) throw error;
+  return !!(hit && hit.length);
 }
 
 export function onSnapshot(ref, next, errorCb) {
@@ -469,6 +584,31 @@ export async function getDoc(ref) {
 
 export async function getDocs(ref) {
   return ref.get ? ref.get() : querySnapshot([]);
+}
+
+// Read a whole collection but download only the listed fields (dot paths such as 'stats.deposited').
+// For admin lists that don't need entire rows (e.g. the player table, where each row carries a
+// growing transactions array). Values keep their JSON types; each doc's data() holds just those fields.
+export async function getDocsFields(colRef, fields) {
+  const list = Array.from(new Set(fields || []));
+  if (!list.length || !list.every(f => SAFE_FIELD.test(String(f)))) throw new Error('getDocsFields: invalid field list');
+  const sel = ['id', 'parent_id'].concat(list.map((f, i) => `f${i}:data->${String(f).split('.').join('->')}`)).join(',');
+  const rows = [];
+  const size = 1000;
+  for (let from = 0; from < 1000000; from += size) {
+    let q = supabase.from(colRef.table).select(sel);
+    if (colRef.parentId !== null && colRef.parentId !== undefined) q = q.eq('parent_id', String(colRef.parentId));
+    const { data, error } = await q.order('id', { ascending: true }).range(from, from + size - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < size) break;
+  }
+  const docs = rows.map(r => {
+    const obj = {};
+    list.forEach((f, i) => { const v = r['f' + i]; if (v !== null && v !== undefined) setPath(obj, f, v); });
+    return docSnap({ id: r.id, parent_id: r.parent_id, data: obj }, colRef.table, colRef.subName);
+  });
+  return querySnapshot(docs);
 }
 
 export async function setDoc(ref, data, options) {

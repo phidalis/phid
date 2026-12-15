@@ -491,21 +491,49 @@ async function generateUniqueReferralCode() {
   return randomReferralCode(9); // practically impossible to collide fallback
 }
 
+// Ids of users that have no referral code. Downloads only id + the code text (not whole rows with
+// their transactions arrays), and pages past PostgREST's 1000-row cap.
+async function listUserIdsWithoutReferralCode() {
+  const missing = [];
+  let total = 0;
+  const size = 1000;
+  for (let from = 0; from < 1000000; from += size) {
+    const { data, error } = await sb.supabase.from('users')
+      .select('id,code:data->>referralCode')
+      .order('id', { ascending: true })
+      .range(from, from + size - 1);
+    if (error) throw error;
+    for (const r of data || []) { total++; if (!r.code) missing.push(r.id); }
+    if (!data || data.length < size) break;
+  }
+  return { missing, total };
+}
+
+// A host restart must not re-scan every user each time: remember when seeding last completed.
+const SEED_MARKER_TTL_MS = 12 * 60 * 60 * 1000;
+
 // Seeds a unique referral code into EVERY client document that doesn't have one
-async function seedAllReferralCodes() {
+async function seedAllReferralCodes(opts = {}) {
   if (!db) { console.warn('[Seed] Skipped — Supabase not initialized'); return 0; }
   try {
-    const snap     = await db.collection('users').get();
-    let assigned   = 0;
-    let alreadyHad = 0;
-    for (const d of snap.docs) {
-      if (d.data().referralCode) { alreadyHad++; continue; }
-      const code = await generateUniqueReferralCode();
-      await d.ref.update({ referralCode: code });
-      assigned++;
-      console.log('[Seed] Code', code, '→', d.id);
+    if (!opts.force) {
+      const m = await db.collection('siteConfig').doc('referralSeed').get();
+      const last = m.exists ? Date.parse((m.data() || {}).lastRunAt || '') : NaN;
+      if (isFinite(last) && Date.now() - last < SEED_MARKER_TTL_MS) {
+        console.log('[Seed] Skipped — already completed', Math.round((Date.now() - last) / 60000), 'min ago');
+        return 0;
+      }
     }
-    console.log(`[Seed] Done — assigned: ${assigned}, already had code: ${alreadyHad}`);
+    const { missing, total } = await listUserIdsWithoutReferralCode();
+    let assigned = 0;
+    for (const id of missing) {
+      const code = await generateUniqueReferralCode();
+      await db.collection('users').doc(id).update({ referralCode: code });
+      assigned++;
+      console.log('[Seed] Code', code, '→', id);
+    }
+    console.log(`[Seed] Done — assigned: ${assigned}, already had code: ${total - missing.length}`);
+    await db.collection('siteConfig').doc('referralSeed').set({ lastRunAt: new Date().toISOString(), assigned });
     return assigned;
   } catch (e) {
     console.error('[Seed] FAILED:', e.message);
@@ -683,7 +711,7 @@ app.get('/api/referral/check', async (req, res) => {
 
 // ── POST /api/referral/seed — manually re-run code seeding ────────────────
 app.post('/api/referral/seed', async (req, res) => {
-  const assigned = await seedAllReferralCodes();
+  const assigned = await seedAllReferralCodes({ force: true });
   res.json({ success: true, assigned });
 });
 

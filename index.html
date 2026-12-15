@@ -997,8 +997,9 @@
 
 <script type="module">
 import { initializeApp, getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut,
-  getDb, doc, onSnapshot, getDoc, getDocs, setDoc, updateDoc, increment, serverTimestamp, collection, addDoc, query, where, orderBy }
+  getDb, doc, onSnapshot, getDoc, getDocs, setDoc, updateDoc, increment, serverTimestamp, collection, addDoc, query, where, orderBy, setBackgroundPause }
   from './supabase-compat.js';
+setBackgroundPause(true);   // hidden tabs close their realtime listeners
 
 const sbApp = initializeApp();
 const auth  = getAuth(sbApp);
@@ -1634,6 +1635,7 @@ window.switchPage = function(page, el) {
   if (page === 'virtual') renderVirtualGames();
   if (page === 'jackpot') renderJackpotGames();
   if (page === 'aviator') { setTimeout(() => { aviResizeCanvas(); if (!aviPlaying && !aviCrashed) aviDrawFrame(); }, 80); }
+  syncQueueListener();
 };
 
 window.goHome = function(el) {
@@ -2117,28 +2119,46 @@ function casinoCardHTML(g) {
   </div>`;
 }
 
-async function loadPopularGames() {
+// popularGames / casinoGames / virtualSports rarely change, so each visit reuses a copy saved in the
+// browser for up to 5 minutes instead of downloading all three collections every time.
+const STATIC_TTL_MS = 5 * 60 * 1000;
+async function loadStaticCollection(name) {
+  const key = 'sb_static_' + name;
+  let stale = null;
   try {
-    const snap = await getDocs(collection(db, 'popularGames'));
-    POPULAR_GAMES = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  } catch(e) { console.warn('popularGames load failed', e); }
+    const o = JSON.parse(localStorage.getItem(key) || 'null');
+    if (o && Array.isArray(o.v)) {
+      if (Date.now() - o.t < STATIC_TTL_MS) return o.v;
+      stale = o.v;
+    }
+  } catch (e) {}
+  try {
+    const snap = await getDocs(collection(db, name));
+    const v = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
+    return v;
+  } catch (e) {
+    if (stale) return stale;   // offline / error: an old copy beats an empty list
+    throw e;
+  }
+}
+
+async function loadPopularGames() {
+  try { POPULAR_GAMES = await loadStaticCollection('popularGames'); }
+  catch(e) { console.warn('popularGames load failed', e); }
   renderPopularGames();
 }
 
 async function loadCasinoGames() {
-  try {
-    const snap = await getDocs(collection(db, 'casinoGames'));
-    CASINO_GAMES = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  } catch(e) { console.warn('casinoGames load failed', e); }
+  try { CASINO_GAMES = await loadStaticCollection('casinoGames'); }
+  catch(e) { console.warn('casinoGames load failed', e); }
   renderCasinoPreview();
   renderFullCasino();
 }
 
 async function loadVirtualSports() {
-  try {
-    const snap = await getDocs(collection(db, 'virtualSports'));
-    VIRTUAL_SPORTS = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  } catch(e) { console.warn('virtualSports load failed', e); }
+  try { VIRTUAL_SPORTS = await loadStaticCollection('virtualSports'); }
+  catch(e) { console.warn('virtualSports load failed', e); }
   renderVirtualPreview();
   renderVirtualGames();
 }
@@ -2572,7 +2592,7 @@ function startAviatorPreview(crash, start) {
   aviatorRaf = requestAnimationFrame(frame);
 }
 
-onSnapshot(doc(db, 'gameRounds', 'queue'), snap => {
+function onQueueSnap(snap) {
   if (!snap.exists) return;
   const d = snap.data();
   if (d.roundStart > 0) {
@@ -2586,7 +2606,22 @@ onSnapshot(doc(db, 'gameRounds', 'queue'), snap => {
     // Reset full aviator page
     aviDemoReset();
   }
+}
+
+// The round queue only drives the Aviator promo (Home) and the Aviator page, so it is listened to only
+// while one of those is showing in a visible tab — not for every visitor on every page.
+let _unsubQueue = null, _queueHideTimer = null;
+function syncQueueListener() {
+  const wanted = !document.hidden && (currentPage === 'home' || currentPage === 'aviator');
+  if (wanted && !_unsubQueue) _unsubQueue = onSnapshot(doc(db, 'gameRounds', 'queue'), onQueueSnap);
+  else if (!wanted && _unsubQueue) { _unsubQueue(); _unsubQueue = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(_queueHideTimer);
+  if (document.hidden) _queueHideTimer = setTimeout(() => { if (document.hidden && _unsubQueue) { _unsubQueue(); _unsubQueue = null; } }, 30000);
+  else syncQueueListener();
 });
+syncQueueListener();
 
 // ════════════════════════════════════════════════════════════
 //  FULL AVIATOR PAGE — canvas game engine
