@@ -147,11 +147,52 @@ function docSnap(row, table, subName) {
   };
 }
 
+// ── Server-side filter pushdown ──────────────────────────────────────────
+// where(field,'==',value) is sent to Postgres as data->>field = value so the
+// browser stops downloading whole tables. It is only a pre-filter: applyConstraints()
+// still runs afterwards on the result, so the final list is identical to before.
+const SAFE_FIELD = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;
+
+function pushableWhere(c) {
+  if (!c || c.type !== 'where' || c.op !== '==') return false;
+  if (!SAFE_FIELD.test(String(c.field))) return false;
+  const v = c.value;
+  if (typeof v === 'string' || typeof v === 'boolean') return true;
+  return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e15;
+}
+
+function whereColumn(field) {
+  const parts = String(field).split('.');
+  if (parts.length === 1) return `data->>${parts[0]}`;
+  return `data->${parts.slice(0, -1).join('->')}->>${parts[parts.length - 1]}`;
+}
+
+function planConstraints(constraints) {
+  const filters = [];
+  let allPushed = true, seenLimit = false, hasOrder = false, limitN = null;
+  for (const c of constraints || []) {
+    if (c.type === 'where') {
+      // a where that comes after a limit must filter the already-limited rows, so don't push it
+      if (!seenLimit && pushableWhere(c)) filters.push(c); else allPushed = false;
+    } else if (c.type === 'orderBy') {
+      hasOrder = true;
+    } else if (c.type === 'limit') {
+      seenLimit = true;
+      limitN = limitN === null ? c.n : Math.min(limitN, c.n);
+    }
+  }
+  // limit can only be pushed when no sorting is involved and every where was pushed too
+  const limit = limitN !== null && allPushed && !hasOrder && Number.isInteger(limitN) && limitN >= 0 ? limitN : null;
+  return { filters, limit };
+}
+
 async function selectRows(ref) {
+  const plan = planConstraints(ref.constraints);
   const build = () => {
     let q = supabase.from(ref.table).select('id,parent_id,data');
     if (ref.parentId !== null && ref.parentId !== undefined) q = q.eq('parent_id', String(ref.parentId));
     if (ref.id !== null && ref.id !== undefined) q = q.eq('id', String(ref.id));
+    for (const f of plan.filters) q = q.eq(whereColumn(f.field), String(f.value));
     return q;
   };
   if (ref.id !== null && ref.id !== undefined) {
@@ -160,13 +201,16 @@ async function selectRows(ref) {
     return data || [];
   }
   // Collection read: PostgREST caps a response at 1000 rows, so page through it.
+  if (plan.limit === 0) return [];
   const out = [];
   const size = 1000;
   for (let from = 0; from < 100000; from += size) {
-    const { data, error } = await build().order('id', { ascending: true }).range(from, from + size - 1);
+    const want = plan.limit === null ? size : Math.min(size, plan.limit - out.length);
+    if (want <= 0) break;
+    const { data, error } = await build().order('id', { ascending: true }).range(from, from + want - 1);
     if (error) throw error;
     out.push(...(data || []));
-    if (!data || data.length < size) break;
+    if (!data || data.length < want) break;
   }
   return out;
 }
@@ -285,7 +329,7 @@ export function query(colRef, ...constraints) {
     subName: colRef.subName,
     constraints,
     get: async () => {
-      const rows = await selectRows({ table: colRef.table, parentId: colRef.parentId, id: null });
+      const rows = await selectRows({ table: colRef.table, parentId: colRef.parentId, id: null, constraints });
       return querySnapshot(applyConstraints(rows, constraints).map(r => docSnap(r, colRef.table, colRef.subName)).filter(Boolean));
     },
     onSnapshot: (next, errorCb) => observe({ table: colRef.table, parentId: colRef.parentId, id: null, subName: colRef.subName, constraints }, false, next, errorCb)
@@ -327,14 +371,22 @@ function applyConstraints(rows, constraints) {
 }
 
 let channelCounter = 0;
+const SAFE_FILTER_VALUE = /^[A-Za-z0-9_.:@-]+$/;
 
 function observe(ref, single, emit, errorCb) {
   let closed = false;
+  let loaded = false;
+  let lastIds = new Set();   // ids returned by the last fetch
+  const wheres = (ref.constraints || []).filter(c => c.type === 'where');
+  const delay = single ? 150 : 500;   // whole-collection listeners batch bursts of changes
+
   const send = async () => {
     if (closed) return;
     try {
       const rows = await selectRows(ref);
       if (closed) return;
+      lastIds = new Set(rows.map(r => r.id));
+      loaded = true;
       if (single) {
         emit(docSnap(rows[0], ref.table, ref.subName));
       } else {
@@ -349,11 +401,52 @@ function observe(ref, single, emit, errorCb) {
   send();
 
   let timer = null;
+  const schedule = () => {
+    if (timer) return;   // a fetch is already queued; it will read the latest data
+    timer = setTimeout(() => { timer = null; send(); }, delay);
+  };
+
+  const rowMatches = data => {
+    try {
+      const h = hydrate(data, null);
+      return wheres.every(c => compare(getPath(h, c.field), c.op, c.value));
+    } catch (e) { return true; }
+  };
+
+  // INSERT / UPDATE: only refetch if the row can affect this listener's result
+  const onUpsert = payload => {
+    const n = payload && payload.new;
+    if (!loaded || !n) return schedule();
+    if (single) {
+      if (n.id !== undefined && String(n.id) !== String(ref.id)) return;
+      return schedule();
+    }
+    if (ref.parentId !== null && ref.parentId !== undefined && n.parent_id !== undefined && String(n.parent_id) !== String(ref.parentId)) return;
+    if (wheres.length && n.data && !lastIds.has(n.id) && !rowMatches(n.data)) return;
+    schedule();
+  };
+
+  // DELETE events cannot be filtered by Supabase, so check the id ourselves
+  const onDelete = payload => {
+    const oid = payload && payload.old && payload.old.id;
+    if (!loaded || oid === undefined) return schedule();
+    if (single ? String(oid) === String(ref.id) : lastIds.has(oid)) schedule();
+  };
+
+  // Server-side realtime filter: this listener only receives events for its own row / parent
+  let filter;
+  if (ref.id !== null && ref.id !== undefined) {
+    if (SAFE_FILTER_VALUE.test(String(ref.id))) filter = `id=eq.${ref.id}`;
+  } else if (ref.parentId !== null && ref.parentId !== undefined) {
+    if (SAFE_FILTER_VALUE.test(String(ref.parentId))) filter = `parent_id=eq.${ref.parentId}`;
+  }
+  const base = { schema: 'public', table: ref.table };
+  const withFilter = ev => (filter ? { ...base, event: ev, filter } : { ...base, event: ev });
+
   const channel = supabase.channel(`app-listener-${++channelCounter}`);
-  channel.on('postgres_changes', { event: '*', schema: 'public', table: ref.table }, () => {
-    clearTimeout(timer);
-    timer = setTimeout(send, 150);
-  });
+  channel.on('postgres_changes', withFilter('INSERT'), onUpsert);
+  channel.on('postgres_changes', withFilter('UPDATE'), onUpsert);
+  channel.on('postgres_changes', { ...base, event: 'DELETE' }, onDelete);
   channel.subscribe(status => {
     if (status === 'CHANNEL_ERROR' && errorCb) errorCb(new Error('Supabase realtime channel error'));
   });

@@ -1277,7 +1277,7 @@ function startMyFootBetsListener(){
   const thirtyDaysAgo=Date.now()-(30*24*60*60*1000);
 
   // ── Listen to footballBets (admin-settled bets) ──
-  onSnapshot(query(collection(db,'footballBets')),snap=>{
+  onSnapshot(query(collection(db,'footballBets'),where('playerId','==',USER.uid)),snap=>{
     fbMyFootBets=snap.docs.map(d=>({id:d.id,...d.data()}))
       .filter(b=>b.playerId===USER.uid&&(b.placedAt||0)>thirtyDaysAgo);
     if(document.getElementById('mybetsScreen').classList.contains('active')) renderMyBets();
@@ -1285,7 +1285,7 @@ function startMyFootBetsListener(){
 
   // ── Listen to sportsBets — this is the primary source of truth ──
   // Admin writes status + per-pick results here, so we get real-time ✅/❌ updates
-  onSnapshot(query(collection(db,'sportsBets')),snap=>{
+  onSnapshot(query(collection(db,'sportsBets'),where('playerId','==',USER.uid)),snap=>{
     const myBets=snap.docs.map(d=>({id:d.id,...d.data()}))
       .filter(b=>b.playerId===USER.uid&&(b.placedAt||0)>thirtyDaysAgo);
 
@@ -3219,6 +3219,17 @@ function startRoundLocally(crash,serverStart){
   crashTimer=setTimeout(()=>{ if(_roundState==='playing') endRoundLocally(crashAt); },timeLeft);
 }
 
+// ── Batched round counter: one DB write per ROUNDS_FLUSH_AT rounds instead of one per round ──
+const ROUNDS_FLUSH_AT=25;
+let _pendingRounds=0;
+function flushRounds(){
+  if(!_pendingRounds||!USER)return Promise.resolve();
+  const n=_pendingRounds,uid=USER.uid;_pendingRounds=0;
+  return updateDoc(doc(db,'users',uid),{'stats.rounds':increment(n)}).catch(()=>{_pendingRounds+=n;});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushRounds();});
+addEventListener('pagehide',()=>{flushRounds();});
+
 async function endRoundLocally(crash){
   if(_roundState!=='playing')return;
   _setState('crashed');
@@ -3228,7 +3239,7 @@ async function endRoundLocally(crash){
   cancelAnimationFrame(rafId);
 
   crashHist.unshift(parseFloat(crash.toFixed(2)));if(crashHist.length>20)crashHist.pop();
-  saveUserField({'stats.rounds':increment(1)}).catch(()=>{});renderHistory();
+  _pendingRounds++;if(_pendingRounds>=ROUNDS_FLUSH_AT)flushRounds();renderHistory();
 
   const md=document.getElementById('multDisplay');if(md)md.style.display='none';
   const crd=document.getElementById('crashDisplay');if(crd)crd.style.display='flex';
@@ -3260,6 +3271,7 @@ window.doLogout=async function(){
   unsubUser=_unsubSupChat=_unsubSupMsgs=unsubCrypto=unsubStore=unsubReferrals=unsubQueue=_unsubAds=null;
   if(_lifecycleTimer){clearInterval(_lifecycleTimer);_lifecycleTimer=null;}
   try{if(USER)sessionStorage.removeItem('scAdsShown_'+USER.uid);}catch(e){}
+  try{await flushRounds();}catch(e){}
   try{await signOut(auth);}catch(e){console.warn('signOut failed',e);}
   window.location.replace('index.html?out=1');
 };
@@ -3942,6 +3954,7 @@ window.copyCryptoDeposit=function(){
 // ── WALLET ──
 window.openWallet=async function(){
   document.getElementById('walletScreen').classList.add('open');document.getElementById('walletBal').textContent=curNum(balance);
+  try{await flushRounds();}catch(e){}
   const snap=await getDoc(doc(db,'users',USER.uid));if(!snap.exists)return;
   const d=snap.data(),s=d.stats||{};
   document.getElementById('statDeposited').textContent=curNum(s.deposited||0);document.getElementById('statWithdrawn').textContent=curNum(s.withdrawn||0);document.getElementById('statWonTotal').textContent=curNum(Math.max(0,s.won||0));document.getElementById('statRounds').textContent=(s.rounds||0).toLocaleString();
