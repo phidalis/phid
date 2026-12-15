@@ -125,7 +125,7 @@
 'use strict';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, signOut, onAuthStateChanged, signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, doc, getDoc, updateDoc, onSnapshot, collection, addDoc, query, orderBy,
+import { getFirestore, doc, updateDoc, onSnapshot, collection, addDoc, query, orderBy,
   serverTimestamp, increment } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const firebaseConfig = {
@@ -172,20 +172,13 @@ function showApp(){
 // ── Auth gate ────────────────────────────────────────────────
 const loaderGuard = setTimeout(() => showLogin('Could not reach the server. Check your connection and try again.'), 15000);
 
-onAuthStateChanged(auth, async user => {
-  if (!user) { clearTimeout(loaderGuard); stopAll(); showLogin(); return; }
-  try {
-    const snap = await getDoc(doc(db, 'admins', user.uid));
-    clearTimeout(loaderGuard);
-    if (!snap.exists()) { await signOut(auth); showLogin('Access denied — not an admin account. To allow it, create a document in the "admins" collection with ID: ' + user.uid); return; }
-    currentAdminUid = user.uid;
-    showApp();
-    if (!started) { started = true; startSupportListener(); }
-  } catch (e) {
-    clearTimeout(loaderGuard);
-    console.error('Admin check failed', e);
-    showLogin('Could not verify admin access: ' + (e && e.message ? e.message : e));
-  }
+onAuthStateChanged(auth, user => {
+  clearTimeout(loaderGuard);
+  // Anonymous visitors (customers) are not admins; any email/password user from Firebase Authentication is
+  if (!user || user.isAnonymous) { stopAll(); showLogin(); return; }
+  currentAdminUid = user.uid;
+  showApp();
+  if (!started) { started = true; startSupportListener(); }
 });
 
 window.doLogin = async function(){
