@@ -1917,6 +1917,132 @@ if (new URLSearchParams(location.search).get('suspended') === '1') {
   showSuspendedNotice('');
 }
 
+// ════════════════════════════════════════════════════════════
+//  DEVICE FINGERPRINT — one account per device
+// ════════════════════════════════════════════════════════════
+// true  = block when EITHER the saved device ID OR the hardware fingerprint matches (strictest)
+// false = block only on the saved device ID (fewer false positives on identical phone models,
+//         but clearing browser data gets around it)
+const BLOCK_ON_HASH = true;
+const DEVICE_COLLECTION = 'deviceFingerprints';
+
+async function sha256Hex(str) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch(e) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return 'f' + (h >>> 0).toString(16);
+  }
+}
+
+// Random ID kept in localStorage + cookie + IndexedDB so it survives partial clearing
+function idbGet(k) {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('sc_dev', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onerror = () => res(null);
+      r.onsuccess = () => {
+        try {
+          const q = r.result.transaction('kv').objectStore('kv').get(k);
+          q.onsuccess = () => res(q.result || null); q.onerror = () => res(null);
+        } catch(e) { res(null); }
+      };
+    } catch(e) { res(null); }
+  });
+}
+function idbSet(k, v) {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('sc_dev', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onerror = () => res();
+      r.onsuccess = () => {
+        try {
+          const tx = r.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => res();
+        } catch(e) { res(); }
+      };
+    } catch(e) { res(); }
+  });
+}
+async function getDeviceId() {
+  let id = '';
+  try { id = localStorage.getItem('sc_did') || ''; } catch(e) {}
+  if (!id) { const m = document.cookie.match(/(?:^|;\s*)sc_did=([^;]+)/); if (m) id = m[1]; }
+  if (!id) id = (await idbGet('sc_did')) || '';
+  if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) id = (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2, 14)));
+  try { localStorage.setItem('sc_did', id); } catch(e) {}
+  try { document.cookie = 'sc_did=' + id + ';max-age=315360000;path=/;SameSite=Lax'; } catch(e) {}
+  await idbSet('sc_did', id);
+  return id;
+}
+
+async function getHardwareFingerprint() {
+  const parts = [];
+  try {
+    parts.push(screen.width + 'x' + screen.height + 'x' + screen.colorDepth, window.devicePixelRatio || 1);
+    parts.push(navigator.platform, navigator.hardwareConcurrency || 0, navigator.deviceMemory || 0, navigator.maxTouchPoints || 0);
+    parts.push((navigator.languages || [navigator.language]).join(','));
+    parts.push(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date().getTimezoneOffset());
+  } catch(e) {}
+  try {   // canvas
+    const c = document.createElement('canvas'); c.width = 240; c.height = 60;
+    const x = c.getContext('2d');
+    x.textBaseline = 'top'; x.font = "16px 'Arial'"; x.fillStyle = '#f60'; x.fillRect(100, 1, 62, 20);
+    x.fillStyle = '#069'; x.fillText('Sportycash 🎰 fp 1.0', 2, 15);
+    x.fillStyle = 'rgba(102,204,0,0.7)'; x.fillText('Sportycash 🎰 fp 1.0', 4, 17);
+    parts.push(c.toDataURL());
+  } catch(e) {}
+  try {   // WebGL GPU
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) parts.push(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+    else if (gl) parts.push(gl.getParameter(gl.VENDOR), gl.getParameter(gl.RENDERER));
+  } catch(e) {}
+  return sha256Hex(parts.join('||'));
+}
+
+let _deviceInfoPromise = null;
+function getDeviceInfo() {
+  if (!_deviceInfoPromise) _deviceInfoPromise = (async () => ({ deviceId: await getDeviceId(), fp: await getHardwareFingerprint() }))();
+  return _deviceInfoPromise;
+}
+
+// Returns { ok:true, dev } if this device may create an account.
+// A record only blocks if the account it points to still exists (delete the player in admin → device is freed).
+async function checkDeviceAllowed() {
+  let dev = null;
+  try {
+    dev = await getDeviceInfo();
+    const keys = ['id_' + dev.deviceId];
+    if (BLOCK_ON_HASH) keys.push('fp_' + dev.fp);
+    for (const key of keys) {
+      const snap = await getDoc(doc(db, DEVICE_COLLECTION, key));
+      if (!snap.exists) continue;
+      const uid = (snap.data() || {}).uid;
+      if (!uid) continue;
+      const u = await getDoc(doc(db, 'users', uid));
+      if (u.exists) return { ok: false, dev };
+    }
+  } catch(e) { console.warn('Device check skipped:', e.message || e); }   // don't lock everyone out if the lookup fails
+  return { ok: true, dev };
+}
+
+async function recordDevice(dev, uid, phone) {
+  if (!dev) return;
+  const base = { uid, phone, deviceId: dev.deviceId, fp: dev.fp, ua: navigator.userAgent.slice(0, 200), createdAt: serverTimestamp() };
+  const keys = ['id_' + dev.deviceId, 'fp_' + dev.fp];
+  for (const key of keys) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try { await setDoc(doc(db, DEVICE_COLLECTION, key), base); break; }
+      catch(e) { console.warn('Device record failed (attempt ' + attempt + '):', e.message || e); await new Promise(r => setTimeout(r, 500 * attempt)); }
+    }
+  }
+}
+
 window.doSignup = async function() {
   const name  = document.getElementById('suName').value.trim();
   const rawPhone = document.getElementById('suPhone').value.trim();
@@ -1961,6 +2087,15 @@ window.doSignup = async function() {
   }
   const btn = document.getElementById('signupBtn');
   btn.disabled = true; btn.innerHTML = '<div class="spinner"></div>';
+  // ── One account per device ──
+  const devCheck = await checkDeviceAllowed();
+  if (!devCheck.ok) {
+    err.textContent = '🚫 This device already has an account. Only one account per device is allowed — please log in instead.';
+    err.classList.add('show');
+    btn.disabled = false; btn.textContent = 'CREATE MY ACCOUNT →';
+    return;
+  }
+  const devInfo = devCheck.dev;
   // Store name BEFORE auth so aviator.html always has it even if Supabase write races
   sessionStorage.setItem('newUserName', name);
   // Flag: tell onAuthStateChanged not to redirect — doSignup() will do it after Supabase write
@@ -1998,8 +2133,12 @@ window.doSignup = async function() {
       referralCount: 0,
       referralEarned: 0,
       referredBy: referrerUid ? refCodeInput : null,
+      deviceId: devInfo ? devInfo.deviceId : null,   // for admin review
+      deviceFp: devInfo ? devInfo.fp : null,
       createdAt: serverTimestamp(),
     });
+    // Lock this device to the new account
+    await recordDevice(devInfo, cred.user.uid, phone);
     // ── Log the referral record FIRST (with retries) so it can't be lost if a later write fails.
     // The referrer's own app watches these records and credits its bonus per signup. ──
     if (referrerUid && referrerUid !== cred.user.uid) {
