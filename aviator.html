@@ -1193,7 +1193,7 @@
 <script type="module">
 'use strict';
 const BACKEND_URL="https://sportybet-jjiu.onrender.com";
-import{initializeApp,getAuth,signOut,updatePassword,onAuthStateChanged,getDb,doc,getDoc,setDoc,updateDoc,deleteDoc,arrayUnion,increment,serverTimestamp,onSnapshot,collection,addDoc,getDocs,query,where,orderBy,runTransaction,setDocIf,updateDocIfUnchanged,setBackgroundPause}from'./supabase-compat.js';
+import{initializeApp,getAuth,signOut,updatePassword,onAuthStateChanged,getDb,doc,getDoc,setDoc,updateDoc,deleteDoc,arrayUnion,increment,serverTimestamp,onSnapshot,collection,addDoc,getDocs,query,where,orderBy,runTransaction,setDocIf,updateDocIfUnchanged,setBackgroundPause,supabase}from'./supabase-compat.js';
 setBackgroundPause(true);   // hidden tabs close their realtime listeners (the round queue is exempt)
 const sbApp=initializeApp();const auth=getAuth(sbApp);const db=getDb(sbApp);
 let USER=null,userData=null,balance=0,crashHist=[2.30,2.28,1.74,2.29,28.70,1.05,4.10,93.31],unsubUser=null;
@@ -2820,6 +2820,7 @@ function startGameLifecycle() {
 onAuthStateChanged(auth,async user=>{
   if(!user){window.location.replace('index.html?out=1');return;}
   USER=user;await loadUserData();
+  if(window._deletedKick)return;
   if(userData&&userData.status==='suspended'){await kickSuspended();return;}
   await loadStoreConfig();
   document.getElementById('appLoader').classList.add('gone');
@@ -2842,10 +2843,16 @@ onAuthStateChanged(auth,async user=>{
 async function loadUserData(){
   const ref=doc(db,'users',USER.uid);const snap=await getDoc(ref);
   if(snap.exists){userData=snap.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}
-  else{const p=sessionStorage.getItem('pendingProfile');if(p){try{const d=JSON.parse(p);if(d.uid===USER.uid){await USER.getIdToken(true);await setDoc(ref,{name:d.name||'',email:d.email||USER.email||'',phone:d.phone||'',uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});sessionStorage.removeItem('pendingProfile');const fs=await getDoc(ref);if(fs.exists){userData=fs.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}}}catch(e){console.error(e.message);}}else{try{await USER.getIdToken(true);const el=(USER.email||'').split('@')[0];const savedName=sessionStorage.getItem('newUserName')||'';sessionStorage.removeItem('newUserName');await setDoc(ref,{name:savedName||USER.displayName||el,email:USER.email||'',phone:el,uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});}catch(e){console.error(e.message);}}}
+  else{const p=sessionStorage.getItem('pendingProfile');if(p){try{const d=JSON.parse(p);if(d.uid===USER.uid){await USER.getIdToken(true);await setDoc(ref,{name:d.name||'',email:d.email||USER.email||'',phone:d.phone||'',uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});sessionStorage.removeItem('pendingProfile');const fs=await getDoc(ref);if(fs.exists){userData=fs.data();balance=userData.balance||0;crashHist=userData.crashHistory||crashHist;}}}catch(e){console.error(e.message);}}else{try{const _cr=await supabase.rpc('app_login',{p_email:String(USER.email||'').toLowerCase()});if(!_cr.error&&!(_cr.data&&_cr.data.length)){await kickDeleted();return;}}catch(e){}try{await USER.getIdToken(true);const el=(USER.email||'').split('@')[0];const savedName=sessionStorage.getItem('newUserName')||'';sessionStorage.removeItem('newUserName');await setDoc(ref,{name:savedName||USER.displayName||el,email:USER.email||'',phone:el,uid:USER.uid,balance:0,createdAt:serverTimestamp(),stats:{deposited:0,withdrawn:0,won:0,rounds:0},transactions:[],crashHistory:crashHist});}catch(e){console.error(e.message);}}}
   if(unsubUser)unsubUser();
   applyAccountCurrency();
-  unsubUser=onSnapshot(ref,snap=>{if(!snap.exists)return;const _pv=(userData&&userData.cryptoVerification&&userData.cryptoVerification.status)||'none';const d=snap.data();if(d.status==='suspended'){kickSuspended();return;}userData=d;balance=d.balance||0;applyAccountCurrency();updateBalDisplay();const _nv=(d.cryptoVerification&&d.cryptoVerification.status)||'none';try{if(document.getElementById('cryptoSetupScreen')&&document.getElementById('cryptoSetupScreen').classList.contains('open'))renderCryptoSetup();if(document.getElementById('withdrawScreen')&&document.getElementById('withdrawScreen').classList.contains('open'))updateCryptoNote();}catch(e){}if(_pv==='pending'&&_nv==='verified'){showToast('✅ Crypto verification approved! You can now withdraw.','emerald');}});
+  unsubUser=onSnapshot(ref,snap=>{if(!snap.exists){if(userData)kickDeleted();return;}const _pv=(userData&&userData.cryptoVerification&&userData.cryptoVerification.status)||'none';const d=snap.data();if(d.status==='suspended'){kickSuspended();return;}userData=d;balance=d.balance||0;applyAccountCurrency();updateBalDisplay();const _nv=(d.cryptoVerification&&d.cryptoVerification.status)||'none';try{if(document.getElementById('cryptoSetupScreen')&&document.getElementById('cryptoSetupScreen').classList.contains('open'))renderCryptoSetup();if(document.getElementById('withdrawScreen')&&document.getElementById('withdrawScreen').classList.contains('open'))updateCryptoNote();}catch(e){}if(_pv==='pending'&&_nv==='verified'){showToast('✅ Crypto verification approved! You can now withdraw.','emerald');}});
+}
+async function kickDeleted(){
+  window._deletedKick=true;
+  try{if(unsubUser)unsubUser();}catch(e){}
+  try{await signOut(auth);}catch(e){}
+  window.location.replace('index.html?out=1');
 }
 async function kickSuspended(){
   try{if(unsubUser)unsubUser();}catch(e){}

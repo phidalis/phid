@@ -3075,7 +3075,19 @@ window.openDeletePlayer = function(id, name) {
 window.confirmDeletePlayer = async function() {
   const id = document.getElementById('deletePlayerId').value;
   try {
-    await deleteDoc(doc(db, 'users', id));
+    // Full wipe in Supabase: login credentials, profile, bets, withdrawals, referrals,
+    // support chat and device lock — all in one transaction (see delete-player-full.sql)
+    const { data: res, error: delErr } = await supabase.rpc('app_admin_delete_user', {
+      p_admin_uid: String(window.currentAdminUid || currentAdminUid || ''),
+      p_uid: String(id)
+    });
+    if (delErr) {
+      if (/app_admin_delete_user|schema cache|does not exist/i.test(delErr.message || '')) {
+        throw new Error('Run delete-player-full.sql in Supabase first — nothing was deleted.');
+      }
+      throw delErr;
+    }
+    console.log('Player deleted — rows removed:', res);
     allPlayers = allPlayers.filter(p => p.id !== id);
     filteredPlayers = filteredPlayers.filter(p => p.id !== id);
     closeModal('deleteModal');
