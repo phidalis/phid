@@ -47,6 +47,8 @@
     .composer .inp { flex: 1; }
     .send { background: linear-gradient(135deg,#facc15,#eab308); color: #000; font-weight: 900; border: none; border-radius: 14px; padding: 0 18px; cursor: pointer; }
     .send:disabled { opacity: .5; }
+    .inp:disabled { opacity: .5; }
+    #limitNote { display: none; flex-shrink: 0; padding: 10px 14px; background: rgba(234,179,8,0.12); border-top: 1px solid rgba(234,179,8,0.3); color: #fde68a; font-size: 12px; font-weight: 600; text-align: center; line-height: 1.4; }
 
     #toast { max-width: 90vw; text-align: center; position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%) translateY(20px); background: #ef4444; color: #fff; font-size: 13px; font-weight: 700; padding: 10px 16px; border-radius: 12px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 50; }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -80,6 +82,7 @@
   <!-- Step 2: chat -->
   <div id="chat">
     <div id="msgs"></div>
+    <div id="limitNote">⏳ You've sent 3 messages. Please wait for our support team to reply before sending more.</div>
     <div class="composer">
       <input id="msgInp" class="inp" type="text" maxlength="1000" placeholder="Type your message…" autocomplete="off">
       <button class="send" id="sendBtn" onclick="sendMsg()">Send</button>
@@ -92,7 +95,7 @@
 'use strict';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getFirestore, doc, setDoc, updateDoc, onSnapshot, collection, addDoc,
-  query, orderBy, serverTimestamp, increment } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+  query, orderBy, serverTimestamp, increment, getDocs } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyD3gjM2I9zfXqNRFRRxFbpwxbJE9KtUuQ8",
@@ -112,6 +115,26 @@ const app  = initializeApp(firebaseConfig);
 const db   = getFirestore(app);
 
 let phone = '', unsubMsgs = null, unsubChat = null, sending = false;
+const MAX_UNANSWERED = 3;   // max user messages in a row before an admin must reply
+let locked = false;
+
+// Count the user's messages since the last admin reply
+function unansweredCount(docs){
+  let n = 0;
+  for (let i = docs.length - 1; i >= 0; i--) {
+    if ((docs[i].data() || {}).sender === 'admin') break;
+    n++;
+  }
+  return n;
+}
+function applyLock(count){
+  locked = count >= MAX_UNANSWERED;
+  $('limitNote').style.display = locked ? 'block' : 'none';
+  $('msgInp').disabled = locked;
+  $('sendBtn').disabled = locked || sending;
+  if (locked) $('msgInp').placeholder = 'Waiting for support to reply…';
+  else $('msgInp').placeholder = 'Type your message…';
+}
 
 const $ = id => document.getElementById(id);
 const DEFAULT_PASS = '1234';   // same default password saved with every customer
@@ -160,11 +183,12 @@ function startChat(p){
   }, () => {});
 
   unsubMsgs = onSnapshot(query(collection(db, 'supportChats', p, 'messages'), orderBy('createdAt', 'asc')),
-    snap => render(snap.docs),
+    snap => { render(snap.docs); applyLock(unansweredCount(snap.docs)); },
     e => { console.warn('support msgs', e); toast('Could not load messages: ' + explain(e)); });
 
   render([]);
-  setTimeout(() => $('msgInp').focus(), 300);
+  applyLock(0);
+  setTimeout(() => { if (!locked) $('msgInp').focus(); }, 300);
 }
 
 function stopListeners(){
@@ -200,16 +224,23 @@ window.submitPhone = async function(){
 window.changeNumber = function(){
   stopListeners();
   try { localStorage.removeItem(PHONE_KEY); } catch(e) {}
-  phone = ''; $('phoneInp').value = '';
+  phone = ''; $('phoneInp').value = ''; locked = false;
   showGate();
 };
 
 window.sendMsg = async function(){
   const inp = $('msgInp');
-  if (!phone || sending) return;
+  if (!phone || sending || locked) return;
   const text = inp.value.trim().slice(0, 1000); if (!text) return;
-  sending = true; inp.value = ''; $('sendBtn').disabled = true;
+  sending = true; $('sendBtn').disabled = true;
   try {
+    // Re-check against the live message list so a stale screen can't bypass the limit
+    try {
+      const fresh = await getDocs(query(collection(db, 'supportChats', phone, 'messages'), orderBy('createdAt', 'asc')));
+      const c = unansweredCount(fresh.docs);
+      if (c >= MAX_UNANSWERED) { applyLock(c); toast('Please wait for support to reply before sending more messages.'); return; }
+    } catch(e) { /* offline/blocked: the snapshot-based lock still applies */ }
+    inp.value = '';
     await addDoc(collection(db, 'supportChats', phone, 'messages'), { text, sender: 'user', createdAt: serverTimestamp() });
     await setDoc(doc(db, 'supportChats', phone), {
       uid: phone, name: phone, phone: phone, pass: DEFAULT_PASS,          // the phone number is the "username" the admin sees
@@ -218,7 +249,7 @@ window.sendMsg = async function(){
     }, { merge: true });
   } catch(e) {
     console.warn('support send', e); inp.value = text; toast('Could not send: ' + explain(e));
-  } finally { sending = false; $('sendBtn').disabled = false; inp.focus(); }
+  } finally { sending = false; $('sendBtn').disabled = locked; if (!locked) inp.focus(); }
 };
 
 window.goBack = function(){

@@ -1580,7 +1580,12 @@ onAuthStateChanged(auth, async user => {
     // Only auto-redirect if we are NOT in the middle of doSignup()
     // doSignup() handles its own redirect after the Supabase write completes.
     // We detect this by checking a flag set at the start of doSignup().
-    if (!window._signingUp && !new URLSearchParams(location.search).has('out')) {
+    if (!window._signingUp && !window._loggingIn && !new URLSearchParams(location.search).has('out')) {
+      if (await isSuspended(user.uid)) {
+        try { await signOut(auth); } catch(e) {}
+        showSuspendedNotice((user.email || '').split('@')[0]);
+        return;
+      }
       persistPendingFbPicks();
       window.location.href = 'aviator.html';
     }
@@ -1866,19 +1871,51 @@ window.doLogin = async function() {
   if (!rawPhone || !pass) { err.textContent='Please fill all fields'; err.classList.add('show'); return; }
   const btn = document.getElementById('loginBtn');
   btn.disabled = true; btn.innerHTML = '<div class="spinner"></div>';
+  window._loggingIn = true;   // stop onAuthStateChanged redirecting before the suspension check finishes
   try {
     const digits = rawPhone.replace(/\D/g,'');
     const phone = loginSelectedCountry.dial + digits;
     const email = phone.replace(/\+/,'') + '@sportybet.site';
-    await signInWithEmailAndPassword(auth, email, pass);
-    persistPendingFbPicks();
-    window.location.href = 'aviator.html';
+    const cred = await signInWithEmailAndPassword(auth, email, pass);
+    if (await isSuspended(cred.user.uid)) {
+      try { await signOut(auth); } catch(e) {}
+      showSuspendedNotice(phone.replace(/\+/,''));
+    } else {
+      persistPendingFbPicks();
+      window.location.href = 'aviator.html';
+    }
   } catch(e) {
     err.textContent = 'Wrong phone or password. Please try again.';
     err.classList.add('show');
   }
+  window._loggingIn = false;
   btn.disabled = false; btn.textContent = 'LOG IN';
 };
+
+// ── Suspended accounts ──────────────────────────────────────
+async function isSuspended(uid) {
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    return !!(snap.exists && snap.data() && snap.data().status === 'suspended');
+  } catch(e) { return false; }
+}
+
+function showSuspendedNotice(phoneDigits) {
+  const err = document.getElementById('loginErr');
+  if (!document.getElementById('loginScreen').classList.contains('active')) {
+    openScreen('loginScreen');
+    closePwNotice();
+  }
+  const p = String(phoneDigits || '').replace(/\D/g, '');
+  err.innerHTML = '🚫 <b>Your account has been suspended.</b> You cannot log in right now. '
+    + 'Please <a href="support.html' + (p ? '?phone=' + p : '') + '" style="color:inherit;text-decoration:underline;font-weight:700;">contact support</a> for help.';
+  err.classList.add('show');
+}
+
+// Kicked out of the game because an admin suspended them → show the notice here
+if (new URLSearchParams(location.search).get('suspended') === '1') {
+  showSuspendedNotice('');
+}
 
 window.doSignup = async function() {
   const name  = document.getElementById('suName').value.trim();
