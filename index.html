@@ -1873,10 +1873,21 @@ window.doLogin = async function() {
   btn.disabled = true; btn.innerHTML = '<div class="spinner"></div>';
   window._loggingIn = true;   // stop onAuthStateChanged redirecting before the suspension check finishes
   try {
-    const digits = rawPhone.replace(/\D/g,'');
+    const rawDigits = rawPhone.replace(/\D/g,'');
+    const dd = String(loginSelectedCountry.dial).replace(/\D/g,'');
+    let digits = rawDigits;
+    if (digits.startsWith(dd) && digits.length === dd.length + loginSelectedCountry.digits) digits = digits.slice(dd.length);
+    digits = digits.replace(/^0+/, '');
     const phone = loginSelectedCountry.dial + digits;
     const email = phone.replace(/\+/,'') + '@sportybet.site';
-    const cred = await signInWithEmailAndPassword(auth, email, pass);
+    let cred;
+    try { cred = await signInWithEmailAndPassword(auth, email, pass); }
+    catch(e1) {
+      // older accounts were saved with the number exactly as typed (e.g. with a leading 0)
+      const legacy = (loginSelectedCountry.dial + rawDigits).replace(/\+/,'') + '@sportybet.site';
+      if (legacy === email) throw e1;
+      cred = await signInWithEmailAndPassword(auth, legacy, pass);
+    }
     if (await isSuspended(cred.user.uid)) {
       try { await signOut(auth); } catch(e) {}
       showSuspendedNotice(phone.replace(/\+/,''));
@@ -2005,43 +2016,32 @@ async function getHardwareFingerprint() {
   return sha256Hex(parts.join('||'));
 }
 
+// Cross-browser hash: only things that stay the same when you open the SAME phone in a different
+// browser (Chrome / Firefox / Opera / in-app browsers). No canvas, no user-agent, no browser-only APIs.
+async function getCrossBrowserHash() {
+  const parts = [];
+  try {
+    const w = screen.width, h = screen.height;
+    parts.push(Math.min(w, h) + 'x' + Math.max(w, h), Math.round((window.devicePixelRatio || 1) * 100));
+    parts.push(navigator.maxTouchPoints || 0, navigator.hardwareConcurrency || 0);
+    parts.push(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    parts.push((navigator.language || '').split('-')[0]);
+  } catch(e) {}
+  return sha256Hex('hw1||' + parts.join('||'));
+}
+
 let _deviceInfoPromise = null;
 function getDeviceInfo() {
-  if (!_deviceInfoPromise) _deviceInfoPromise = (async () => ({ deviceId: await getDeviceId(), fp: await getHardwareFingerprint() }))();
+  if (!_deviceInfoPromise) _deviceInfoPromise = (async () => ({
+    deviceId: await getDeviceId(),
+    fp: await getHardwareFingerprint(),
+    hw: await getCrossBrowserHash()
+  }))();
   return _deviceInfoPromise;
 }
 
-// Returns { ok:true, dev } if this device may create an account.
-// A record only blocks if the account it points to still exists (delete the player in admin → device is freed).
-async function checkDeviceAllowed() {
-  let dev = null;
-  try {
-    dev = await getDeviceInfo();
-    const keys = ['id_' + dev.deviceId];
-    if (BLOCK_ON_HASH) keys.push('fp_' + dev.fp);
-    for (const key of keys) {
-      const snap = await getDoc(doc(db, DEVICE_COLLECTION, key));
-      if (!snap.exists) continue;
-      const uid = (snap.data() || {}).uid;
-      if (!uid) continue;
-      const u = await getDoc(doc(db, 'users', uid));
-      if (u.exists) return { ok: false, dev };
-    }
-  } catch(e) { console.warn('Device check skipped:', e.message || e); }   // don't lock everyone out if the lookup fails
-  return { ok: true, dev };
-}
-
-async function recordDevice(dev, uid, phone) {
-  if (!dev) return;
-  const base = { uid, phone, deviceId: dev.deviceId, fp: dev.fp, ua: navigator.userAgent.slice(0, 200), createdAt: serverTimestamp() };
-  const keys = ['id_' + dev.deviceId, 'fp_' + dev.fp];
-  for (const key of keys) {
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try { await setDoc(doc(db, DEVICE_COLLECTION, key), base); break; }
-      catch(e) { console.warn('Device record failed (attempt ' + attempt + '):', e.message || e); await new Promise(r => setTimeout(r, 500 * attempt)); }
-    }
-  }
-}
+// The real check + lock happens inside Postgres (app_signup_device), atomically with account creation.
+// Here we only collect the keys. If they can't be collected we STOP (we no longer fail open).
 
 window.doSignup = async function() {
   const name  = document.getElementById('suName').value.trim();
@@ -2054,13 +2054,15 @@ window.doSignup = async function() {
   if (!name || !rawPhone || !pass) { err.textContent='Please fill all fields'; err.classList.add('show'); return; }
   if (pass !== pass2) { err.textContent='Passwords do not match'; err.classList.add('show'); return; }
   if (pass.length < 6) { err.textContent='Password must be at least 6 characters'; err.classList.add('show'); return; }
-  // Validate digit count
-  const digits = rawPhone.replace(/\D/g,'');
-  if (digits.length < selectedCountry.digits) {
+  // Normalise the phone so 0712345678, 712345678 and +254712345678 are ONE number (= one account)
+  let digits = rawPhone.replace(/\D/g,'');
+  const dialDigits = String(selectedCountry.dial).replace(/\D/g,'');
+  if (digits.startsWith(dialDigits) && digits.length === dialDigits.length + selectedCountry.digits) digits = digits.slice(dialDigits.length);
+  digits = digits.replace(/^0+/, '');
+  if (digits.length !== selectedCountry.digits) {
     err.textContent = `Phone must be ${selectedCountry.digits} digits for ${selectedCountry.name}`;
     err.classList.add('show'); return;
   }
-  // Build full international phone: +dialCode + digits
   const phone = selectedCountry.dial + digits;
   // ── Validate referral code directly against Supabase BEFORE creating the account ──
   let referrerUid = null;
@@ -2087,22 +2089,22 @@ window.doSignup = async function() {
   }
   const btn = document.getElementById('signupBtn');
   btn.disabled = true; btn.innerHTML = '<div class="spinner"></div>';
-  // ── One account per device ──
-  const devCheck = await checkDeviceAllowed();
-  if (!devCheck.ok) {
-    err.textContent = '🚫 This device already has an account. Only one account per device is allowed — please log in instead.';
+  // ── One account per device: collect keys (enforced in Postgres at account creation) ──
+  let devInfo = null;
+  try { devInfo = await getDeviceInfo(); } catch(e) { console.warn('Device info failed:', e); }
+  if (!devInfo || !devInfo.deviceId || !devInfo.fp) {
+    err.textContent = '⚠️ Could not verify your device. Turn off private/incognito mode, allow cookies & storage, then try again.';
     err.classList.add('show');
     btn.disabled = false; btn.textContent = 'CREATE MY ACCOUNT →';
     return;
   }
-  const devInfo = devCheck.dev;
   // Store name BEFORE auth so aviator.html always has it even if Supabase write races
   sessionStorage.setItem('newUserName', name);
   // Flag: tell onAuthStateChanged not to redirect — doSignup() will do it after Supabase write
   window._signingUp = true;
   try {
     const email = phone.replace(/\+/,'') + '@sportybet.site';
-    const cred = await createUserWithEmailAndPassword(auth, email, pass);
+    const cred = await createUserWithEmailAndPassword(auth, email, pass, { deviceKeys: { id: devInfo.deviceId, fp: devInfo.fp, hw: devInfo.hw } });
     // ── Generate this client's own UNIQUE referral code (checked against
     // the public referralCodes collection so it has never been used) ──
     const myRefCode = await uniqueReferralCode();
@@ -2135,10 +2137,9 @@ window.doSignup = async function() {
       referredBy: referrerUid ? refCodeInput : null,
       deviceId: devInfo ? devInfo.deviceId : null,   // for admin review
       deviceFp: devInfo ? devInfo.fp : null,
+      deviceHw: devInfo ? devInfo.hw : null,
       createdAt: serverTimestamp(),
     });
-    // Lock this device to the new account
-    await recordDevice(devInfo, cred.user.uid, phone);
     // ── Log the referral record FIRST (with retries) so it can't be lost if a later write fails.
     // The referrer's own app watches these records and credits its bonus per signup. ──
     if (referrerUid && referrerUid !== cred.user.uid) {
@@ -2174,6 +2175,10 @@ window.doSignup = async function() {
     window._signingUp = false;
     let msg = 'Sign-up failed. Try a different phone number.';
     if (e.code === 'auth/email-already-in-use') msg = 'This phone number is already registered. Please log in.';
+    else if (e.code === 'device/already-used') msg = '🚫 This phone/device already has an account. Only one account per phone is allowed — please log in instead.';
+    else if (e.code === 'device/ip-limit') msg = '🚫 Too many accounts were created from this network today. Please try again tomorrow or contact support.';
+    else if (e.code === 'device/missing') msg = '⚠️ Could not verify your device. Allow cookies/storage and try again.';
+    else if (/app_signup_device|schema cache|does not exist/.test(String(e.message || ''))) msg = 'Sign-up is temporarily unavailable. Please contact support.';
     err.textContent = msg; err.classList.add('show');
   }
   btn.disabled = false; btn.textContent = 'CREATE MY ACCOUNT →';

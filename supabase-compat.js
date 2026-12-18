@@ -885,7 +885,7 @@ async function verifyPassword(password, stored) {
   return candidate === stored;
 }
 
-export async function createUserWithEmailAndPassword(authObj, email, password) {
+export async function createUserWithEmailAndPassword(authObj, email, password, opts) {
   const normalized = String(email || '').trim().toLowerCase();
   if (!normalized || !password) throw { code: 'auth/invalid-credential', message: 'Email and password are required' };
   const { data: existing, error: lookupError } = await supabase.rpc('app_login', { p_email: normalized });
@@ -894,11 +894,15 @@ export async function createUserWithEmailAndPassword(authObj, email, password) {
 
   const uid = crypto.randomUUID();
   const passwordHash = await hashPassword(password, crypto.randomUUID().slice(0, 12));
-  const { error } = await supabase.rpc('app_signup', {
-    p_uid: uid, p_email: normalized, p_password_hash: passwordHash
-  });
+  // With deviceKeys the account + device lock are created atomically in Postgres (app_signup_device)
+  const deviceKeys = opts && opts.deviceKeys;
+  const { error } = deviceKeys
+    ? await supabase.rpc('app_signup_device', { p_uid: uid, p_email: normalized, p_password_hash: passwordHash, p_keys: deviceKeys })
+    : await supabase.rpc('app_signup', { p_uid: uid, p_email: normalized, p_password_hash: passwordHash });
   if (error) {
     if (error.code === '23505') throw { code: 'auth/email-already-in-use', message: 'Account already exists' };
+    const dm = String(error.message || '').match(/device\/[a-z-]+/);
+    if (dm) throw { code: dm[0], message: error.message };
     throw error;
   }
 
