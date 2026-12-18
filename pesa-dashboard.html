@@ -267,6 +267,13 @@
       transition: border-color 0.2s;
     }
     .player-row:hover { border-color: rgba(255,255,255,0.14); }
+    .player-row.sel { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.06); }
+    .p-chk { width: 20px; height: 20px; accent-color: #ef4444; cursor: pointer; flex-shrink: 0; }
+    .bulk-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background: rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:10px 14px; margin-bottom:10px; position:sticky; top:0; z-index:15; backdrop-filter:blur(10px); }
+    .bulk-bar label { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; color:rgba(255,255,255,0.7); cursor:pointer; }
+    .bulk-bar .bulk-link { background:none; border:none; color:#60a5fa; font-size:12px; font-weight:700; cursor:pointer; padding:4px; }
+    .bulk-bar .bulk-del { margin-left:auto; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.4); color:#f87171; border-radius:10px; padding:8px 14px; font-size:12px; font-weight:800; cursor:pointer; }
+    .bulk-bar .bulk-del:disabled { opacity:.35; cursor:not-allowed; }
     .player-avatar {
       width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
       background: linear-gradient(135deg,#a020f0,#7c3aed);
@@ -648,6 +655,24 @@
     <div class="modal-footer">
       <button class="btn btn-cancel" onclick="closeModal('editTxModal')">Cancel</button>
       <button class="btn btn-save" onclick="saveTxEdit()">💾 Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bulk Delete Modal -->
+<div class="modal-overlay" id="bulkDeleteModal">
+  <div class="modal-box">
+    <button class="modal-close" onclick="closeModal('bulkDeleteModal')">✕</button>
+    <div class="modal-title">🗑️ Delete <span id="bulkDelN">0</span> players</div>
+    <p style="font-size:13px;color:rgba(255,255,255,0.55);line-height:1.6;margin-bottom:10px;">
+      This permanently removes every selected player <strong style="color:white;">and all their data</strong> (login, balance, bets, withdrawals, referrals, support chat, device lock). It cannot be undone.
+    </p>
+    <div id="bulkDelPreview" style="max-height:140px;overflow:auto;font-size:12px;background:rgba(0,0,0,0.25);border-radius:10px;padding:8px 10px;margin-bottom:12px;color:rgba(255,255,255,0.75);"></div>
+    <input type="text" class="inp" id="bulkDelConfirm" placeholder="Type DELETE to confirm" autocomplete="off">
+    <div id="bulkDelProgress" style="font-size:12px;color:#fbbf24;margin-top:10px;min-height:16px;"></div>
+    <div class="modal-footer">
+      <button class="btn btn-cancel" id="bulkDelCancel" onclick="closeModal('bulkDeleteModal')">Cancel</button>
+      <button class="btn btn-danger" id="bulkDelGo" onclick="confirmBulkDelete()">🗑️ Delete all selected</button>
     </div>
   </div>
 </div>
@@ -1374,6 +1399,13 @@
           <button id="seedRefBtn" onclick="seedReferralCodes()" style="background:rgba(160,32,240,0.12);border:1px solid rgba(160,32,240,0.35);color:#c084fc;border-radius:10px;padding:9px 16px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px;flex-shrink:0;" title="Give every player without a code their unique referral code">🎁 Seed Referral Codes</button>
           <button onclick="zeroAllBalances()" style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#f87171;border-radius:10px;padding:9px 16px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px;flex-shrink:0;" title="Set every player balance to KES 0">⚠️ Zero All Balances</button>
         </div>
+      </div>
+      <div class="bulk-bar" id="bulkBar">
+        <label><input type="checkbox" class="p-chk" id="selPageChk" onchange="selectPagePlayers(this.checked)"> Select this page</label>
+        <button class="bulk-link" id="selAllBtn" onclick="selectAllFiltered()">Select all</button>
+        <span id="bulkCount" style="font-size:12px;color:rgba(255,255,255,0.5);">0 selected</span>
+        <button class="bulk-link" onclick="clearPlayerSel()">Clear</button>
+        <button class="bulk-del" id="bulkDelBtn" onclick="openBulkDelete()" disabled>🗑️ Delete selected</button>
       </div>
       <div id="playersList">
         <div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div>Loading players…</div>
@@ -2662,6 +2694,8 @@ window.rejectWithdrawal = async function(id, uid, amount){
   } catch(e){ toast('❌ ' + e.message, 'warn'); }
 };
 
+const selectedPlayers = new Set();   // ids ticked for bulk delete (kept across pages / searches)
+
 function renderPlayers() {
   const listEl  = document.getElementById('playersList');
   const countEl = document.getElementById('playerCountLabel');
@@ -2678,7 +2712,7 @@ function renderPlayers() {
     ? total + ' result' + (total !== 1 ? 's' : '') + ' found'
     : allPlayers.length + ' player' + (allPlayers.length !== 1 ? 's' : '');
 
-  if (!total) { listEl.innerHTML = `<div class="empty-state">No players found</div>`; return; }
+  if (!total) { listEl.innerHTML = `<div class="empty-state">No players found</div>`; updateBulkBar(); return; }
 
   const rows = slice.map((p, i) => {
     const globalIdx = start + i + 1;
@@ -2691,7 +2725,8 @@ function renderPlayers() {
       : `<span class="player-status-badge badge-active">Active</span>`;
     const initials = (p.email || p.phone || p.id || '?').slice(0,2).toUpperCase();
     return `
-    <div class="player-row">
+    <div class="player-row${selectedPlayers.has(p.id) ? ' sel' : ''}">
+      <input type="checkbox" class="p-chk" ${selectedPlayers.has(p.id) ? 'checked' : ''} onchange="togglePlayerSel(${jsq(p.id)}, this.checked)">
       <div class="player-avatar">${globalIdx}</div>
       <div class="player-info">
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
@@ -2714,6 +2749,7 @@ function renderPlayers() {
   }).join('');
 
   listEl.innerHTML = rows + buildPagination(currentPage, totalPages, 'players');
+  updateBulkBar();
 }
 
 function buildPagination(page, totalPages, type) {
@@ -3095,6 +3131,90 @@ window.confirmDeletePlayer = async function() {
     document.getElementById('sidebarPlayerCount').textContent = allPlayers.length;
     toast('🗑️ Player deleted');
   } catch(e) { toast('❌ ' + e.message, 'warn'); }
+};
+
+// ── Bulk select + delete players ───────────────────────────
+function pagePlayers() {
+  const start = (currentPage - 1) * PAGE_SIZE;
+  return filteredPlayers.slice(start, start + PAGE_SIZE);
+}
+function updateBulkBar() {
+  const live = new Set(allPlayers.map(p => p.id));
+  for (const id of [...selectedPlayers]) if (!live.has(id)) selectedPlayers.delete(id);   // drop ids that no longer exist
+  const n = selectedPlayers.size;
+  const pg = pagePlayers();
+  const chk = document.getElementById('selPageChk');
+  if (chk) { chk.checked = pg.length > 0 && pg.every(p => selectedPlayers.has(p.id)); chk.indeterminate = !chk.checked && pg.some(p => selectedPlayers.has(p.id)); }
+  const cnt = document.getElementById('bulkCount'); if (cnt) cnt.textContent = n + ' selected';
+  const btn = document.getElementById('bulkDelBtn'); if (btn) { btn.disabled = n === 0; btn.textContent = n ? '🗑️ Delete selected (' + n + ')' : '🗑️ Delete selected'; }
+  const all = document.getElementById('selAllBtn'); if (all) all.textContent = 'Select all ' + filteredPlayers.length;
+}
+window.togglePlayerSel = function(id, on) {
+  if (on) selectedPlayers.add(id); else selectedPlayers.delete(id);
+  renderPlayers();
+};
+window.selectPagePlayers = function(on) {
+  pagePlayers().forEach(p => on ? selectedPlayers.add(p.id) : selectedPlayers.delete(p.id));
+  renderPlayers();
+};
+window.selectAllFiltered = function() {
+  filteredPlayers.forEach(p => selectedPlayers.add(p.id));   // every result of the current search, across all pages
+  renderPlayers();
+};
+window.clearPlayerSel = function() { selectedPlayers.clear(); renderPlayers(); };
+
+window.openBulkDelete = function() {
+  const ids = [...selectedPlayers];
+  if (!ids.length) return;
+  const me = String(window.currentAdminUid || currentAdminUid || '');
+  if (ids.includes(me)) { selectedPlayers.delete(me); renderPlayers(); }
+  const list = allPlayers.filter(p => selectedPlayers.has(p.id));
+  document.getElementById('bulkDelN').textContent = list.length;
+  document.getElementById('bulkDelPreview').innerHTML = list.slice(0, 50).map(p =>
+    '• ' + escHtml(p.name || p.phone || p.email || p.id) + ' <span style="opacity:.5">' + escHtml(formatPhone(p.phone)) + '</span>').join('<br>')
+    + (list.length > 50 ? '<br>…and ' + (list.length - 50) + ' more' : '');
+  document.getElementById('bulkDelConfirm').value = '';
+  document.getElementById('bulkDelProgress').textContent = '';
+  document.getElementById('bulkDelGo').disabled = false;
+  document.getElementById('bulkDelCancel').disabled = false;
+  openModal('bulkDeleteModal');
+};
+
+window.confirmBulkDelete = async function() {
+  if (document.getElementById('bulkDelConfirm').value.trim() !== 'DELETE') { toast('Type DELETE to confirm', 'warn'); return; }
+  const adminUid = String(window.currentAdminUid || currentAdminUid || '');
+  const ids = [...selectedPlayers].filter(id => id !== adminUid);
+  if (!ids.length) return;
+  const goBtn = document.getElementById('bulkDelGo'), cancel = document.getElementById('bulkDelCancel'), prog = document.getElementById('bulkDelProgress');
+  goBtn.disabled = true; cancel.disabled = true;
+  const deleted = [], failed = [];
+  const CHUNK = 25;
+  try {
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      prog.textContent = '⏳ Deleting ' + Math.min(i + CHUNK, ids.length) + ' / ' + ids.length + '…';
+      const { data: res, error } = await supabase.rpc('app_admin_delete_users_bulk', { p_admin_uid: adminUid, p_uids: ids.slice(i, i + CHUNK) });
+      if (error) {
+        if (/app_admin_delete_users_bulk|schema cache|does not exist/i.test(error.message || '')) {
+          throw new Error('Run bulk-delete-players.sql in Supabase first.');
+        }
+        throw error;
+      }
+      (res && res.deleted || []).forEach(x => deleted.push(x));
+      (res && res.failed  || []).forEach(x => failed.push(x));
+    }
+  } catch (e) {
+    toast('❌ ' + e.message, 'warn');
+  }
+  const gone = new Set(deleted);
+  allPlayers = allPlayers.filter(p => !gone.has(p.id));
+  filteredPlayers = filteredPlayers.filter(p => !gone.has(p.id));
+  deleted.forEach(id => selectedPlayers.delete(id));
+  goBtn.disabled = false; cancel.disabled = false;
+  closeModal('bulkDeleteModal');
+  renderPlayers(); renderDashboard();
+  document.getElementById('sidebarPlayerCount').textContent = allPlayers.length;
+  if (failed.length) { console.warn('Bulk delete failures:', failed); toast('🗑️ Deleted ' + deleted.length + ' — ' + failed.length + ' failed (see console)', 'warn'); }
+  else if (deleted.length) toast('🗑️ Deleted ' + deleted.length + ' player' + (deleted.length !== 1 ? 's' : '') + ' completely');
 };
 
 // ── Transaction Actions ────────────────────────────────────
