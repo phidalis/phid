@@ -69,7 +69,7 @@ app.post('/api/deposit', async (req, res) => {
         channel_id:         Number(PAYHERO_CHANNEL),
         provider:           process.env.PAYHERO_PROVIDER || 'm-pesa',
         external_reference: usedExtRef,
-        callback_url:       process.env.CALLBACK_URL || 'https://sportybet-1vl1.onrender.com/api/callback',
+        callback_url:       process.env.CALLBACK_URL || 'https://sportybet-jjiu.onrender.com/api/callback',
       },
       {
         headers: {
@@ -102,6 +102,7 @@ app.post('/api/deposit', async (req, res) => {
       status:    'PENDING',
       amount:    Number(amount),
       userId:    userId || null,
+      extRef:    usedExtRef,
       createdAt: Date.now(),
     };
     if (reference)  paymentStore[reference]  = Object.assign({}, entry);
@@ -195,47 +196,12 @@ app.get('/api/deposit/status', async (req, res) => {
         }
       }
 
-      if (userId) {
-        // Check if Supabase already has a success deposit for this reference.
-        // We check the user's balance directly — if balance > 0 and pendingPayments
-        // doc is gone, the callback already credited the user. We also check the
-        // pendingPayments collection: if it was deleted, it means writeBalanceToSupabase ran.
-        // PRIMARY: check if pendingPayments doc was already deleted (callback ran successfully)
-        const pendingCheck = await db.collection('pendingPayments').doc(reference).get();
-        if (!pendingCheck.exists) {
-          // pendingPayments doc was deleted — this means callback ran and credited balance.
-          // Read the actual balance from Supabase to return the correct amount.
-          const userSnap = await db.collection('users').doc(userId).get();
-          if (userSnap.exists) {
-            const userData = userSnap.data();
-            const txs = (userData.transactions || []);
-            // Find the most recent successful deposit
-            const depositTx = [...txs].reverse().find(tx =>
-              tx.type === 'deposit' && tx.status === 'success'
-            );
-            const creditedAmount = depositTx ? depositTx.amount : (payment && payment.amount) || 0;
-            console.log('[Status] pendingPayments deleted → SUCCESS for', reference, '| amount:', creditedAmount);
-            paymentStore[reference] = { status: 'SUCCESS', amount: creditedAmount, userId, createdAt };
-            return res.json({ status: 'SUCCESS', amount: creditedAmount });
-          }
-        }
-
-        // FALLBACK: scan transactions for a match on the extRef or PayHero ref in the note
-        const userSnap2 = await db.collection('users').doc(userId).get();
-        if (userSnap2.exists) {
-          const txs = (userSnap2.data().transactions || []);
-          const matched = txs.find(tx =>
-            tx.type === 'deposit' &&
-            tx.status === 'success' &&
-            (tx.ref && (tx.ref.includes(reference) || (payment && payment.payheroRef && tx.ref.includes(payment.payheroRef)))) ||
-            (tx.note && (tx.note.includes(reference) || (payment && payment.payheroRef && tx.note.includes(payment.payheroRef))))
-          );
-          if (matched) {
-            console.log('[Status] SUCCESS found in Supabase transactions for', reference);
-            paymentStore[reference] = { status: 'SUCCESS', amount: matched.amount, userId, createdAt };
-            db.collection('pendingPayments').doc(reference).delete().catch(() => {});
-            return res.json({ status: 'SUCCESS', amount: matched.amount });
-          }
+      // Only a result recorded by the callback counts. A missing record proves nothing.
+      const rec = await db.collection('pendingPayments').doc((payment && payment.extRef) || reference).get();
+      if (rec.exists) {
+        const r = rec.data();
+        if (r.status === 'SUCCESS' || r.status === 'FAILED') {
+          return res.json({ status: r.status, amount: r.amount || 0 });
         }
       }
 
@@ -243,7 +209,6 @@ app.get('/api/deposit/status', async (req, res) => {
       if (createdAt && (Date.now() - createdAt) > PAYMENT_TIMEOUT_MS) {
         console.log('[Status] TIMEOUT for', reference, '— marking FAILED');
         paymentStore[reference] = Object.assign({}, payment || {}, { status: 'FAILED' });
-        db.collection('pendingPayments').doc(reference).delete().catch(() => {});
         return res.json({ status: 'FAILED', amount: (payment && payment.amount) || 0 });
       }
 
@@ -292,9 +257,9 @@ app.get('/api/deposit/status', async (req, res) => {
         const uid = (payment && payment.userId) || null;
         paymentStore[reference] = { status: resolvedStatus, amount: phAmount, userId: uid, createdAt: (payment && payment.createdAt) || Date.now() };
         if (resolvedStatus === 'SUCCESS' && db && uid && phAmount > 0) {
-          writeBalanceToSupabase(uid, phAmount, mpesaReceipt || reference).catch(e => console.warn('[Status] Supabase write failed:', e.message));
+          writeBalanceToSupabase(uid, phAmount, mpesaReceipt || reference, (payment && payment.extRef) || reference).catch(e => console.warn('[Status] Supabase write failed:', e.message));
         }
-        db && db.collection('pendingPayments').doc(reference).delete().catch(() => {});
+        db && db.collection('pendingPayments').doc((payment && payment.extRef) || reference).set({ status: resolvedStatus, amount: phAmount }, { merge: true }).catch(() => {});
       }
 
       return res.json({ status: resolvedStatus, amount: phAmount });
@@ -310,7 +275,7 @@ app.get('/api/deposit/status', async (req, res) => {
 });
 
 // ── Shared Supabase balance write ─────────────────────────────────────────
-async function writeBalanceToSupabase(userId, amount, note) {
+async function writeBalanceToSupabase(userId, amount, note, extRef) {
   if (!db)          { console.warn('[Supabase] writeBalance skipped — db not initialized'); return; }
   if (!userId)      { console.warn('[Supabase] writeBalance skipped — no userId'); return; }
   if (!amount || amount <= 0) { console.warn('[Supabase] writeBalance skipped — invalid amount:', amount); return; }
@@ -321,12 +286,13 @@ async function writeBalanceToSupabase(userId, amount, note) {
                    + ' ' + now.toLocaleDateString('en-KE', { day: '2-digit', month: 'short' });
   const txEntry = {
     type: 'deposit', amount, method: 'M-Pesa', status: 'success',
-    note: 'PayHero STK - ' + note, time: timeStr, uid: userId, ref: note,
+    note: 'PayHero STK - ' + note, time: timeStr, ts: now.getTime(), uid: userId, ref: note, extRef: extRef || null,
   };
 
   try {
     const snap = await userDocRef.get();
     // Admin SDK: snap.exists is a boolean property (not a function)
+    if (snap.exists && extRef && (snap.data().transactions || []).some(t => t && t.extRef === extRef)) return;
     if (snap.exists) {
       await userDocRef.update({
         balance:           sb.FieldValue.increment(amount),
@@ -425,9 +391,9 @@ app.post('/api/callback', async (req, res) => {
     }
 
     if (isSuccess && db && userId && amount > 0) {
-      writeBalanceToSupabase(userId, amount, 'MPESA: ' + (mpesaRef || userRef))
+      writeBalanceToSupabase(userId, amount, 'MPESA: ' + (mpesaRef || userRef), userRef)
         .then(() => {
-          if (userRef) db.collection('pendingPayments').doc(userRef).delete().catch(() => {});
+          if (userRef) db.collection('pendingPayments').doc(userRef).set({ status: 'SUCCESS', amount }, { merge: true }).catch(() => {});
         })
         .catch(e => console.error('[Supabase] Write failed:', e.message));
     } else if (isSuccess && (!userId || amount <= 0)) {
@@ -435,7 +401,7 @@ app.post('/api/callback', async (req, res) => {
       console.error('[Callback] SUCCESS but COULD NOT CREDIT — userId:', userId, '| amount:', amount, '| extRef:', userRef, '| mpesa:', mpesaRef);
     } else if (!isSuccess) {
       console.log('[Callback] FAILED — ResultCode:', resultCode, '| userId:', userId);
-      if (db && userRef) db.collection('pendingPayments').doc(userRef).delete().catch(() => {});
+      if (db && userRef) db.collection('pendingPayments').doc(userRef).set({ status: 'FAILED' }, { merge: true }).catch(() => {});
     }
 
   } catch (e) {

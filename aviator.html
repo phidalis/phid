@@ -3671,8 +3671,7 @@ function startDepPoll(){
       for(const ref of refs){const res=await fetch(`${BACKEND_URL}/api/deposit/status?reference=${encodeURIComponent(ref)}`);if(!res.ok)continue;const d=await res.json();if(d.status==='SUCCESS'||d.status==='FAILED'){data=d;break;}}
       if(data.status==='SUCCESS'){
         clearTimeout(depPollTimer);if(window._depBarInterval){clearInterval(window._depBarInterval);window._depBarInterval=null;}
-        const paid=data.amount||depAmount;balance+=paid;updateBalDisplay();showDepSuccess(paid);showToast(`+KES ${paid.toLocaleString()} deposited ✅`,'emerald');
-        try{const now=new Date();const ts=now.toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'})+' '+now.toLocaleDateString('en-KE',{day:'2-digit',month:'short'});await updateDoc(doc(db,'users',USER.uid),{balance:increment(paid),transactions:arrayUnion({type:'deposit',amount:paid,method:'M-Pesa',status:'success',note:'M-Pesa deposit',time:ts,ts:Date.now(),uid:USER.uid})});}catch(e){console.error(e.message);}
+        const paid=data.amount||depAmount;showDepSuccess(paid);showToast(`+KES ${paid.toLocaleString()} deposited ✅`,'emerald');
       }else if(data.status==='FAILED'){showDepFailed('Payment failed or M-Pesa PIN was wrong.');showToast('Payment failed ❌','red');}
       else depPollTimer=setTimeout(poll,5000);
     }catch(e){depPollTimer=setTimeout(poll,5000);}
